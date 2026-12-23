@@ -62,7 +62,11 @@ function renderEvidence(sources = []) {
 }
 
 function renderTrace(trace = []) {
-  return trace.map((step, index) => `<div class="trace-row"><span class="trace-index">${String(index + 1).padStart(2, '0')}</span><div><div class="trace-name">${escapeHTML(step.tool || step.kind || 'agent step')}</div><div class="trace-query">${escapeHTML(step.query || '')} · ${Number(step.result_count || 0)} result${Number(step.result_count || 0) === 1 ? '' : 's'}${step.latency_ms ? ` · ${Number(step.latency_ms)}ms` : ''}</div></div></div>`).join('') || '<p class="evidence-text">No route steps were recorded.</p>';
+  return trace.map((step, index) => {
+    const tokens = Number(step.prompt_tokens || 0) + Number(step.output_tokens || 0);
+    const metrics = `${Number(step.result_count || 0)} result${Number(step.result_count || 0) === 1 ? '' : 's'}${step.latency_ms ? ` · ${Number(step.latency_ms)}ms` : ''}${tokens ? ` · ${tokens} tokens` : ''}`;
+    return `<div class="trace-row"><span class="trace-index">${String(index + 1).padStart(2, '0')}</span><div><div class="trace-name">${escapeHTML(step.tool || step.kind || 'agent step')}</div><div class="trace-query">${escapeHTML(step.query || '')} · ${metrics}</div></div></div>`;
+  }).join('') || '<p class="evidence-text">No route steps were recorded.</p>';
 }
 
 function renderAnswer(result) {

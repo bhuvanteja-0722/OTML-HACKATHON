@@ -70,10 +70,10 @@ def _fallback_route(question: str) -> dict[str, str]:
     return {"action": "search_index", "query": question, "paper_id": "", "section": ""}
 
 
-def choose_route(question: str, trace: list[dict[str, Any]]) -> dict[str, str]:
+def choose_route(question: str, trace: list[dict[str, Any]]) -> dict[str, Any]:
     llm = get_llm()
     if not llm:
-        return _fallback_route(question)
+        return {**_fallback_route(question), "prompt_tokens": 0, "output_tokens": 0}
     papers = [{"id": item["id"], "title": item["title"]} for item in list_papers()]
     prior = json.dumps(trace[-1].get("results", [])[:4] if trace else [], ensure_ascii=False)[:2400]
     prompt = f'''You are the PaperTrail research router. Return only one JSON object.
@@ -85,14 +85,15 @@ Papers: {json.dumps(papers, ensure_ascii=False)}
 Prior retrieval: {prior}'''
     response = llm.invoke(prompt)
     raw = _content(response)
+    prompt_tokens, output_tokens = _usage(response)
     try:
         match = re.search(r"\{.*\}", raw, re.S)
         route = json.loads(match.group(0) if match else raw)
         if route.get("action") in {"search_index", "read_section", "search_arxiv", "answer"}:
-            return {"action": route["action"], "query": str(route.get("query") or question), "paper_id": str(route.get("paper_id") or ""), "section": str(route.get("section") or "")}
+            return {"action": route["action"], "query": str(route.get("query") or question), "paper_id": str(route.get("paper_id") or ""), "section": str(route.get("section") or ""), "prompt_tokens": prompt_tokens, "output_tokens": output_tokens}
     except (ValueError, AttributeError, TypeError):
         pass
-    return _fallback_route(question)
+    return {**_fallback_route(question), "prompt_tokens": prompt_tokens, "output_tokens": output_tokens}
 
 
 def search_arxiv(query: str) -> list[dict[str, Any]]:
@@ -118,7 +119,12 @@ def _weak(sources: list[dict[str, Any]]) -> bool:
 
 def _plan(state: ResearchState) -> dict[str, Any]:
     route = choose_route(state["question"], state.get("trace", []))
-    return {"action": route["action"], "search_query": route["query"], "paper_id": route["paper_id"], "section": route["section"]}
+    trace = list(state.get("trace", []))
+    trace.append({"step": len(trace) + 1, "kind": "model", "tool": "route_planner", "query": route["query"],
+                  "result_count": 0, "results": [], "prompt_tokens": route["prompt_tokens"], "output_tokens": route["output_tokens"]})
+    return {"action": route["action"], "search_query": route["query"], "paper_id": route["paper_id"], "section": route["section"],
+            "trace": trace, "prompt_tokens": state.get("prompt_tokens", 0) + route["prompt_tokens"],
+            "output_tokens": state.get("output_tokens", 0) + route["output_tokens"]}
 
 
 def _run_tool(state: ResearchState) -> dict[str, Any]:
@@ -148,12 +154,16 @@ def _rewrite(state: ResearchState) -> dict[str, Any]:
         return {"action": "answer"}
     llm = get_llm()
     rewritten = state["question"]
+    prompt_tokens = output_tokens = 0
     if llm:
         response = llm.invoke("Rewrite this once as a concise semantic search query for research papers. Return only the query.\n" + state["question"])
         rewritten = _content(response).strip().strip('"') or rewritten
+        prompt_tokens, output_tokens = _usage(response)
     trace = list(state.get("trace", []))
-    trace.append({"step": len(trace) + 1, "kind": "rewrite", "tool": "query_rewrite", "query": rewritten, "result_count": 0, "results": []})
-    return {"search_query": rewritten, "rewritten": True, "action": "search_index", "trace": trace}
+    trace.append({"step": len(trace) + 1, "kind": "rewrite", "tool": "query_rewrite", "query": rewritten, "result_count": 0, "results": [], "prompt_tokens": prompt_tokens, "output_tokens": output_tokens})
+    return {"search_query": rewritten, "rewritten": True, "action": "search_index", "trace": trace,
+            "prompt_tokens": state.get("prompt_tokens", 0) + prompt_tokens,
+            "output_tokens": state.get("output_tokens", 0) + output_tokens}
 
 
 def _synthesize(state: ResearchState) -> dict[str, Any]:
@@ -179,7 +189,9 @@ Evidence:
         answer = "Gemini is not configured. Add GOOGLE_API_KEY to the backend `.env` file to synthesize a cited answer. Retrieved evidence is available below."
     trace = list(state.get("trace", []))
     trace.append({"step": len(trace) + 1, "kind": "model", "tool": "grounded_answer", "query": state["question"], "result_count": len(sources), "results": [], "latency_ms": 0})
-    return {"answer": answer, "trace": trace, "prompt_tokens": prompt_tokens, "output_tokens": output_tokens}
+    return {"answer": answer, "trace": trace,
+            "prompt_tokens": state.get("prompt_tokens", 0) + prompt_tokens,
+            "output_tokens": state.get("output_tokens", 0) + output_tokens}
 
 
 def _after_tool(state: ResearchState) -> str:
