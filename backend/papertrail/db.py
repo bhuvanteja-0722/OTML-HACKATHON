@@ -1,0 +1,47 @@
+import sqlite3
+from contextlib import contextmanager
+from typing import Iterator
+
+from .config import settings
+
+
+def connect() -> sqlite3.Connection:
+    connection = sqlite3.connect(settings.sqlite_path)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    return connection
+
+
+def initialize() -> None:
+    with connect() as con:
+        con.executescript("""
+        CREATE TABLE IF NOT EXISTS papers (
+            id TEXT PRIMARY KEY, title TEXT NOT NULL, filename TEXT NOT NULL,
+            page_count INTEGER NOT NULL, chunk_count INTEGER NOT NULL, added_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS chunks (
+            id TEXT PRIMARY KEY, paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+            section TEXT NOT NULL, page INTEGER NOT NULL, body TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS runs (
+            id TEXT PRIMARY KEY, question TEXT NOT NULL, answer TEXT NOT NULL,
+            trace_json TEXT NOT NULL, sources_json TEXT NOT NULL,
+            latency_ms INTEGER NOT NULL, tool_calls INTEGER NOT NULL,
+            prompt_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS chunks_paper_page ON chunks(paper_id, page);
+        CREATE INDEX IF NOT EXISTS runs_created ON runs(created_at DESC);
+        """)
+
+
+def list_papers() -> list[dict]:
+    with connect() as con:
+        rows = con.execute("SELECT * FROM papers ORDER BY added_at DESC").fetchall()
+    return [dict(row) for row in rows]
+
+
+def recent_runs(limit: int = 40) -> list[dict]:
+    with connect() as con:
+        rows = con.execute("SELECT * FROM runs ORDER BY created_at DESC LIMIT ?", (limit,)).fetchall()
+    return [dict(row) for row in rows]

@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from .config import settings
+from .db import initialize, list_papers, recent_runs
+from .services.agent import run_baseline, run_research
+from .services.papers import delete_paper, index_pdf
+
+FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
+
+app = FastAPI(title="PaperTrail", version="0.1.0", description="Agentic research-paper assistant")
+app.mount("/assets", StaticFiles(directory=FRONTEND / "assets"), name="assets")
+
+
+@app.on_event("startup")
+def on_startup() -> None:
+    initialize()
+
+
+class AskRequest(BaseModel):
+    question: str = Field(min_length=4, max_length=2000)
+
+
+class EvaluationQuestion(BaseModel):
+    question: str = Field(min_length=4, max_length=2000)
+    category: str = ""
+    expected_answer: str = ""
+
+
+class EvaluationRequest(BaseModel):
+    questions: list[EvaluationQuestion] = Field(min_length=1, max_length=30)
+
+
+@app.get("/")
+def home() -> FileResponse:
+    return FileResponse(FRONTEND / "index.html")
+
+
+@app.get("/api/health")
+def health() -> dict[str, Any]:
+    key_configured = bool(settings.google_api_key)
+    try:
+        from .services.vectors import embeddings, vector_store
+        stack = {"langgraph": True, "qdrant": True, "huggingface_embeddings": True}
+        ready = True
+    except ImportError as exc:
+        stack = {"langgraph": False, "qdrant": False, "huggingface_embeddings": False}
+        ready = False
+        detail = str(exc)
+    return {"ok": True, "name": "PaperTrail", "model": settings.google_model, "embedding_model": settings.embedding_model,
+            "google_key_configured": key_configured, "retrieval_stack_ready": ready, "stack": stack,
+            "agent_tool_limit": settings.max_agent_tool_calls, "missing_dependency": None if ready else detail}
+
+
+@app.get("/api/papers")
+def papers() -> list[dict[str, Any]]:
+    return list_papers()
+
+
+@app.post("/api/papers")
+def upload_paper(file: UploadFile = File(...)) -> dict[str, Any]:
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
+        raise HTTPException(status_code=415, detail="Upload a PDF research paper.")
+    content = file.file.read()
+    if len(content) > 35 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="PDFs must be 35 MB or smaller.")
+    try:
+        return index_pdf(file.filename, content)
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail=f"Retrieval dependency unavailable: {exc.name}") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Could not index the paper ({type(exc).__name__}).") from exc
+
+
+@app.delete("/api/papers/{paper_id}")
+def remove_paper(paper_id: str) -> dict[str, bool]:
+    if not delete_paper(paper_id):
+        raise HTTPException(status_code=404, detail="Paper not found.")
+    return {"deleted": True}
+
+
+@app.post("/api/ask")
+def ask(payload: AskRequest) -> dict[str, Any]:
+    if not list_papers() and not any(word in payload.question.lower() for word in ("arxiv", "recent", "new paper", "latest")):
+        raise HTTPException(status_code=409, detail="Upload at least one paper, or ask PaperTrail to find recent work on arXiv.")
+    try:
+        return run_research(payload.question)
+    except ImportError as exc:
+        raise HTTPException(status_code=503, detail=f"Research stack dependency unavailable: {exc.name}") from exc
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Research run failed ({type(exc).__name__}).") from exc
+
+
+@app.get("/api/runs")
+def runs() -> list[dict[str, Any]]:
+    return recent_runs()
+
+
+@app.post("/api/evaluate")
+def evaluate(payload: EvaluationRequest) -> dict[str, Any]:
+    if not list_papers():
+        raise HTTPException(status_code=409, detail="Upload the paper corpus before evaluating retrieval.")
+    rows = []
+    for item in payload.questions:
+        baseline = run_baseline(item.question)
+        agent = run_research(item.question)
+        rows.append({"question": item.question, "category": item.category, "expected_answer": item.expected_answer,
+                     "baseline": baseline, "agent": agent, "agent_correct": None, "baseline_correct": None})
+    def mean(key: str, run: str) -> float:
+        return sum(row[run].get(key, 0) for row in rows) / len(rows)
+    return {"count": len(rows), "results": rows,
+            "summary": {"baseline_mean_latency_ms": mean("latency_ms", "baseline"),
+                        "agent_mean_latency_ms": mean("latency_ms", "agent"),
+                        "baseline_mean_tool_calls": mean("tool_calls", "baseline"),
+                        "agent_mean_tool_calls": mean("tool_calls", "agent"),
+                        "baseline_prompt_tokens": sum(row["baseline"].get("prompt_tokens", 0) for row in rows),
+                        "agent_prompt_tokens": sum(row["agent"].get("prompt_tokens", 0) for row in rows),
+                        "baseline_output_tokens": sum(row["baseline"].get("output_tokens", 0) for row in rows),
+                        "agent_output_tokens": sum(row["agent"].get("output_tokens", 0) for row in rows)}}

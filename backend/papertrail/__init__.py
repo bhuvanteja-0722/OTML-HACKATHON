@@ -1,0 +1,1 @@
+"""PaperTrail research assistant backend."""

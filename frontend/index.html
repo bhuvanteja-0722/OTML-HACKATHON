@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101411">
+  <meta name="description" content="PaperTrail is an agentic research assistant for exploring papers, evidence, and citations.">
+  <title>PaperTrail — research, with receipts</title>
+  <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700;800&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet">
+  <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.166.1/build/three.module.js","three/addons/":"https://unpkg.com/three@0.166.1/examples/jsm/"}}</script>
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#workspace">Skip to research workspace</a>
+  <header class="topbar">
+    <a class="wordmark" href="#top" aria-label="PaperTrail home"><span class="logo-mark">P</span><span>PAPER<span class="wordmark-accent">TRAIL</span></span></a>
+    <nav class="main-nav" aria-label="Main navigation">
+      <a href="#workspace">Workspace</a><a href="#library">Library</a><a href="#evaluation">Evaluation</a>
+    </nav>
+    <div class="system-pill" id="system-status"><span class="live-dot" aria-hidden="true"></span><span id="system-status-text">Connecting to local research stack</span></div>
+    <button class="mobile-menu" id="mobile-menu" aria-expanded="false" aria-label="Toggle navigation">☰</button>
+  </header>
+
+  <main id="top">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="eyebrow-line"></span> Agentic research workspace</p>
+        <h1 id="hero-title">Research,<br><em>with receipts.</em></h1>
+        <p class="hero-intro">A paper assistant that shows where it looked, what it found, and which claims the evidence can actually support.</p>
+        <div class="hero-actions"><a class="button button-primary" href="#workspace">Open research desk <span aria-hidden="true">↘</span></a><a class="text-link" href="#library">Explore your corpus</a></div>
+        <div class="hero-facts" aria-label="Agent limits">
+          <div><b>03</b><span>retrieval routes</span></div><div><b>05</b><span>tool calls max</span></div><div><b>01</b><span>query rewrite</span></div>
+        </div>
+      </div>
+      <div class="hero-scene-wrap">
+        <div class="scene-label scene-label-top"><span class="scene-pulse"></span> PAPERTRAIL / SPATIAL INDEX</div>
+        <div class="scene-label scene-label-right">CITATION GRAPH <span>LIVE</span></div>
+        <div class="scene-canvas" id="paper-scene" aria-label="Interactive 3D research paper stack with connected citation nodes" role="img">
+          <div class="scene-fallback"><span class="fallback-orbit"></span><span class="fallback-paper">PAPER<br><b>01</b></span><span class="fallback-node n1"></span><span class="fallback-node n2"></span></div>
+        </div>
+        <div class="scene-caption"><span>01 — 05</span><span>Drag to rotate · scroll to explore</span></div>
+        <button class="scene-reset" id="scene-reset" aria-label="Reset 3D research scene" title="Reset scene">↺</button>
+      </div>
+    </section>
+
+    <div class="section-rule"><span>01 / RESEARCH DESK</span><span>LOCAL-FIRST · GROUNDED ANSWERS</span></div>
+    <section class="workspace section-wrap" id="workspace" aria-labelledby="workspace-title">
+      <div class="section-heading">
+        <div><p class="eyebrow">Ask across the literature</p><h2 id="workspace-title">Start with a question.</h2></div>
+        <p class="section-aside">PaperTrail routes each question to your local index, a paper section, or arXiv. Every research call is traceable.</p>
+      </div>
+      <div class="research-layout">
+        <div class="question-panel">
+          <form id="ask-form">
+            <label class="form-label" for="question-input">Your research question</label>
+            <textarea id="question-input" name="question" rows="4" maxlength="2000" placeholder="How do these papers evaluate agent memory differently?" required></textarea>
+            <div class="question-footer"><span id="question-hint">Ask a fact, compare methods, or find recent work.</span><button class="button button-primary" type="submit" id="ask-button">Trace the evidence <span aria-hidden="true">↗</span></button></div>
+          </form>
+          <div class="prompt-chips" aria-label="Suggested research questions">
+            <button class="prompt-chip" data-prompt="What is the main contribution of the papers in my library?">Summarize the corpus <span>↗</span></button>
+            <button class="prompt-chip" data-prompt="Compare the evaluation methods used in these papers.">Compare evaluations <span>↗</span></button>
+            <button class="prompt-chip" data-prompt="Find recent arXiv papers related to agentic retrieval and compare their approach.">Look beyond the library <span>↗</span></button>
+          </div>
+          <div class="answer-area" id="answer-area" aria-live="polite">
+            <div class="empty-answer"><div class="answer-glyph">✳</div><div><b>Your evidence trail will appear here.</b><span>Ask a question to start the first run.</span></div></div>
+          </div>
+        </div>
+        <aside class="route-rail" aria-label="Research tools">
+          <div class="rail-head"><span class="eyebrow">Available routes</span><span class="tiny-status">3 TOOLS</span></div>
+          <article class="route-item"><span class="route-number">01</span><div><h3>Search local index</h3><p>Semantic search across your uploaded PDFs.</p></div></article>
+          <article class="route-item"><span class="route-number">02</span><div><h3>Read a section</h3><p>Pull the named part of a paper with page context.</p></div></article>
+          <article class="route-item"><span class="route-number">03</span><div><h3>Search arXiv</h3><p>Find new work beyond the current collection.</p></div></article>
+          <div class="guardrail-note"><span class="guardrail-icon">⌁</span><p>One rewrite for weak retrieval. Five tool calls per question. Source evidence stays visible.</p></div>
+        </aside>
+      </div>
+    </section>
+
+    <section class="library-section section-wrap" id="library" aria-labelledby="library-title">
+      <div class="section-heading library-heading">
+        <div><p class="eyebrow">02 / Knowledge base</p><h2 id="library-title">Build your paper trail.</h2></div>
+        <div class="library-stats"><span><b id="paper-count">0</b> papers</span><span><b id="passage-count">0</b> passages</span></div>
+      </div>
+      <div class="library-layout">
+        <div class="upload-card" id="upload-card">
+          <input type="file" id="paper-files" accept="application/pdf,.pdf" multiple hidden>
+          <div class="upload-mark" aria-hidden="true">↥</div>
+          <h3>Bring your sources in.</h3>
+          <p>Drop research PDFs here, or browse from your device. Text is indexed locally for retrieval.</p>
+          <button class="button button-outline" id="choose-files" type="button">Choose PDF papers</button>
+          <div class="upload-status" id="upload-status" aria-live="polite">PDF · up to 35 MB each · selectable text required</div>
+        </div>
+        <div class="paper-list-card">
+          <div class="paper-list-head"><div><span class="eyebrow">Your collection</span><h3>Indexed papers</h3></div><span class="paper-list-count" id="paper-list-count">0 PAPERS</span></div>
+          <div class="paper-list" id="paper-list"><div class="empty-library"><span class="empty-library-icon">▤</span><b>No papers in this collection yet.</b><p>Upload a few papers to enable grounded local search and comparison.</p></div></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="activity-section section-wrap" id="activity" aria-labelledby="activity-title">
+      <div class="section-heading">
+        <div><p class="eyebrow">03 / Transparency</p><h2 id="activity-title">Every run leaves a trail.</h2></div>
+        <a href="#workspace" class="text-link">Ask another question <span>↗</span></a>
+      </div>
+      <div class="activity-list" id="activity-list"><div class="empty-activity">Runs and tool choices will be recorded here after your first question.</div></div>
+    </section>
+
+    <section class="evaluation-section" id="evaluation" aria-labelledby="evaluation-title">
+      <div class="section-wrap evaluation-inner">
+        <div class="section-heading">
+          <div><p class="eyebrow">04 / Evaluation lab</p><h2 id="evaluation-title">Agent vs. plain retrieval.</h2></div>
+          <p class="section-aside">Run the same questions through a one-pass baseline and the bounded agent. Score answers against your own expected responses.</p>
+        </div>
+        <div class="eval-grid">
+          <div class="eval-intro">
+            <div class="eval-categories"><div><span>10</span><b>Paper facts</b><small>single-source answers</small></div><div><span>10</span><b>Comparisons</b><small>cross-paper evidence</small></div><div><span>10</span><b>New literature</b><small>arXiv retrieval</small></div></div>
+            <p class="eval-caption">The benchmark compares answer quality, source coverage, route choice, latency, and token use. No benchmark results are fabricated or pre-filled.</p>
+          </div>
+          <div class="eval-controls">
+            <div class="eval-control-head"><div><span class="eyebrow">Question set</span><h3>Run a 30-question benchmark</h3></div><span class="tiny-status">BASELINE / AGENT</span></div>
+            <p>Create a corpus-specific CSV template, add expected answers for hand-scoring, then run both paths against each question.</p>
+            <div class="eval-actions"><button class="button button-outline" id="download-template">Download question template</button><label class="button button-outline file-label" for="eval-file">Import question CSV<input type="file" id="eval-file" accept=".csv,text/csv" hidden></label></div>
+            <div class="eval-selected" id="eval-selected">No evaluation question set loaded.</div>
+            <button class="button button-primary eval-run" id="run-evaluation" disabled>Run comparison <span aria-hidden="true">↗</span></button>
+            <div id="eval-results" class="eval-results" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <footer class="footer"><a class="wordmark" href="#top"><span class="logo-mark">P</span><span>PAPER<span class="wordmark-accent">TRAIL</span></span></a><span>Evidence first. Claims second.</span><span>LOCAL RESEARCH PROTOTYPE · V0.1</span></footer>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="/assets/main.js"></script>
+</body>
+</html>

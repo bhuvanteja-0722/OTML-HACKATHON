@@ -1,0 +1,279 @@
+import { mountPaperScene } from './scene.js';
+
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
+const state = { papers: [], passages: 0, evaluation: [], benchmark: null, toastTimer: null };
+
+function escapeHTML(value = '') {
+  return String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
+}
+
+async function api(path, options = {}) {
+  let response;
+  try { response = await fetch(path, options); }
+  catch { throw new Error('Could not reach PaperTrail. Start the local server, then reload this page.'); }
+  let data;
+  try { data = await response.json(); }
+  catch { throw new Error(`PaperTrail returned an unreadable response (${response.status}).`); }
+  if (!response.ok) throw new Error(data.detail || data.error || `Request failed (${response.status}).`);
+  return data;
+}
+
+function toast(message, kind = '') {
+  const el = $('#toast');
+  clearTimeout(state.toastTimer);
+  el.textContent = message;
+  el.className = `toast show ${kind}`;
+  state.toastTimer = setTimeout(() => { el.className = 'toast'; }, 4200);
+}
+
+function setBusy(button, busy, loadingText = 'Working…') {
+  if (!button.dataset.label) button.dataset.label = button.textContent.trim();
+  button.disabled = busy;
+  button.innerHTML = busy ? `<span class="loading-line">${escapeHTML(loadingText)}</span>` : `${escapeHTML(button.dataset.label)} <span aria-hidden="true">↗</span>`;
+}
+
+function renderPapers(papers) {
+  state.papers = papers;
+  state.passages = papers.reduce((sum, paper) => sum + Number(paper.chunk_count || 0), 0);
+  $('#paper-count').textContent = papers.length;
+  $('#passage-count').textContent = state.passages.toLocaleString();
+  $('#paper-list-count').textContent = `${papers.length} PAPER${papers.length === 1 ? '' : 'S'}`;
+  const list = $('#paper-list');
+  if (!papers.length) {
+    list.innerHTML = '<div class="empty-library"><span class="empty-library-icon">▤</span><b>No papers in this collection yet.</b><p>Upload a few papers to enable grounded local search and comparison.</p></div>';
+    return;
+  }
+  list.innerHTML = papers.map((paper, index) => `<article class="paper-row"><span class="paper-index">${String(index + 1).padStart(2, '0')}</span><div><h4>${escapeHTML(paper.title)}</h4><p>${escapeHTML(paper.filename)} · ${Number(paper.page_count)} pages · ${Number(paper.chunk_count)} passages</p></div><button class="paper-remove" data-remove-paper="${escapeHTML(paper.id)}" aria-label="Remove ${escapeHTML(paper.title)}">Remove</button></article>`).join('');
+}
+
+async function loadPapers() {
+  try { renderPapers(await api('/api/papers')); }
+  catch (error) { toast(error.message, 'error'); }
+}
+
+function renderEvidence(sources = []) {
+  if (!sources.length) return '<p class="evidence-text">No source passages were returned for this question.</p>';
+  return sources.map((source, index) => {
+    const meta = [source.section || 'Paper text', source.page ? `p. ${source.page}` : '', source.published || ''].filter(Boolean).join(' · ');
+    const link = source.url ? `<a class="evidence-link" href="${escapeHTML(source.url)}" target="_blank" rel="noreferrer">Open arXiv source ↗</a>` : '';
+    return `<article class="evidence-card"><h4><span class="cite">[${index + 1}]</span> ${escapeHTML(source.title || 'Untitled paper')}</h4><p class="evidence-meta">${escapeHTML(meta)}</p><p class="evidence-text">${escapeHTML(source.text || '').slice(0, 850)}</p>${link}</article>`;
+  }).join('');
+}
+
+function renderTrace(trace = []) {
+  return trace.map((step, index) => `<div class="trace-row"><span class="trace-index">${String(index + 1).padStart(2, '0')}</span><div><div class="trace-name">${escapeHTML(step.tool || step.kind || 'agent step')}</div><div class="trace-query">${escapeHTML(step.query || '')} · ${Number(step.result_count || 0)} result${Number(step.result_count || 0) === 1 ? '' : 's'}${step.latency_ms ? ` · ${Number(step.latency_ms)}ms` : ''}</div></div></div>`).join('') || '<p class="evidence-text">No route steps were recorded.</p>';
+}
+
+function renderAnswer(result) {
+  const answer = $('#answer-area');
+  answer.innerHTML = `<section class="result-block"><div class="result-header"><h3>Grounded answer</h3><span class="result-meta">${Number(result.tool_calls || 0)} retrieval calls · ${(Number(result.latency_ms || 0) / 1000).toFixed(1)} sec · ${Number(result.prompt_tokens || 0) + Number(result.output_tokens || 0)} tokens</span></div><div class="answer-copy">${escapeHTML(result.answer || 'No answer text returned.')}</div><div class="result-grid"><section class="evidence-stack"><div class="stack-title"><span>Source evidence</span><span>${(result.sources || []).length} SOURCES</span></div>${renderEvidence(result.sources || [])}</section><section class="trace-stack"><div class="stack-title"><span>Agent trace</span><span>MAX 5 CALLS</span></div>${renderTrace(result.trace || [])}</section></div></section>`;
+  answer.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+}
+
+function renderRuns(runs) {
+  const list = $('#activity-list');
+  if (!runs.length) {
+    list.innerHTML = '<div class="empty-activity">Runs and tool choices will be recorded here after your first question.</div>';
+    return;
+  }
+  list.innerHTML = runs.map(run => {
+    let trace = [];
+    try { trace = JSON.parse(run.trace_json || '[]'); } catch { /* no trace */ }
+    const route = trace.filter(item => item.kind === 'tool').map(item => item.tool).join(' → ') || 'no retrieval route';
+    return `<article class="activity-row"><span class="activity-question">${escapeHTML(run.question)}</span><span class="activity-tools">${escapeHTML(route)}</span><span class="activity-calls">${Number(run.tool_calls || 0)} CALLS</span><time class="activity-time">${Number(run.latency_ms || 0) / 1000 | 0}s</time></article>`;
+  }).join('');
+}
+
+async function loadRuns() {
+  try { renderRuns(await api('/api/runs')); }
+  catch { /* the main workspace remains usable */ }
+}
+
+async function checkHealth() {
+  const pill = $('#system-status');
+  const label = $('#system-status-text');
+  try {
+    const health = await api('/api/health');
+    const configured = health.google_key_configured;
+    const stackReady = health.retrieval_stack_ready;
+    label.textContent = configured ? `Gemini · ${health.model}` : stackReady ? 'Local index ready · Gemini key missing' : 'Backend setup needed';
+    pill.classList.toggle('offline', !configured || !stackReady);
+    pill.title = stackReady ? (configured ? 'Gemini and local retrieval are configured.' : 'Local retrieval is ready. Configure GOOGLE_API_KEY in backend/.env for synthesis.') : `Install backend requirements. Missing dependency: ${health.missing_dependency || 'retrieval stack'}`;
+  } catch {
+    label.textContent = 'Backend offline · start PaperTrail';
+    pill.classList.add('offline');
+  }
+}
+
+async function uploadFiles(files) {
+  const status = $('#upload-status');
+  const pdfs = [...files].filter(file => file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'));
+  if (!pdfs.length) { toast('Choose PDF research papers to index.', 'error'); return; }
+  for (let index = 0; index < pdfs.length; index++) {
+    const file = pdfs[index];
+    status.textContent = `Indexing ${index + 1}/${pdfs.length} · ${file.name}`;
+    const body = new FormData(); body.append('file', file);
+    try {
+      const result = await api('/api/papers', { method: 'POST', body });
+      toast(`Indexed “${result.title}” · ${result.chunk_count} passages`, 'success');
+    } catch (error) {
+      toast(`${file.name}: ${error.message}`, 'error');
+    }
+  }
+  status.textContent = 'PDF · up to 35 MB each · selectable text required';
+  $('#paper-files').value = '';
+  await loadPapers();
+}
+
+function csvCell(value) { return `"${String(value ?? '').replaceAll('"', '""')}"`; }
+
+function benchmarkTemplate() {
+  const titles = state.papers.map(paper => paper.title);
+  if (!titles.length) { toast('Index some papers first so the template uses your corpus.', 'error'); return; }
+  const rows = [['category', 'question', 'expected_answer']];
+  const factPrompts = [
+    'What research problem does this paper address?', 'What is the paper’s main contribution?',
+    'Which method or model does the paper propose?', 'What dataset or data source does the paper use?',
+    'How does the paper evaluate its method?', 'What metric is used to report the main result?',
+    'What baseline does the paper compare against?', 'What is one reported limitation?',
+    'What is the key finding in the results section?', 'What future work do the authors identify?'
+  ];
+  for (let i = 0; i < 10; i++) rows.push(['fact', `${factPrompts[i]} Focus on: ${titles[i % titles.length]}`, '']);
+  for (let i = 0; i < 10; i++) {
+    const first = titles[i % titles.length], second = titles[(i + 1) % titles.length] || first;
+    const prompts = ['Compare the research questions in', 'How do the proposed methods differ in', 'Compare the evaluation setup used by', 'Which paper gives stronger evidence for its central claim, and why?', 'How do the datasets and populations differ between', 'Compare the baselines used by', 'What assumptions differ between', 'How do the reported limitations compare for', 'Compare the principal results reported by', 'What complementary strengths do the papers have?'];
+    rows.push(['comparison', `${prompts[i]} “${first}” and “${second}”`, '']);
+  }
+  const topic = titles[0];
+  const outsidePrompts = ['Find a recent arXiv paper that extends', 'Find new work that challenges the approach in', 'What recent papers cite or build on', 'Search for a newer benchmark related to', 'Find recent work on the main method in', 'Search arXiv for a recent alternative to', 'Find a new paper on the limitations discussed in', 'What recent studies examine the evaluation problem in', 'Find recent work that compares methods like those in', 'Search for the latest evidence related to'];
+  for (let i = 0; i < 10; i++) rows.push(['new_literature', `${outsidePrompts[i]} “${topic}” and compare it with the indexed paper.`, '']);
+  const text = rows.map(row => row.map(csvCell).join(',')).join('\n');
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  link.download = 'papertrail-30-question-benchmark-template.csv';
+  link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  toast('Downloaded a 30-question template based on your indexed papers.', 'success');
+}
+
+function parseCSV(text) {
+  const rows = [];
+  let row = [], cell = '', quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (char === '"' && quoted && text[i + 1] === '"') { cell += '"'; i++; }
+    else if (char === '"') quoted = !quoted;
+    else if (char === ',' && !quoted) { row.push(cell); cell = ''; }
+    else if ((char === '\n' || char === '\r') && !quoted) {
+      if (char === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); if (row.some(value => value.trim())) rows.push(row); row = []; cell = '';
+    } else cell += char;
+  }
+  row.push(cell); if (row.some(value => value.trim())) rows.push(row);
+  if (!rows.length) return [];
+  const headers = rows.shift().map(value => value.trim().toLowerCase());
+  const questionIndex = headers.indexOf('question');
+  if (questionIndex < 0) throw new Error('CSV needs a “question” column.');
+  return rows.map(values => ({ question: (values[questionIndex] || '').trim(), category: (values[headers.indexOf('category')] || '').trim(), expected_answer: (values[headers.indexOf('expected_answer')] || '').trim() })).filter(item => item.question).slice(0, 30);
+}
+
+function renderEvaluation(result) {
+  state.benchmark = result;
+  const target = $('#eval-results');
+  const summary = result.summary || {};
+  const avg = value => `${(Number(value || 0) / 1000).toFixed(1)}s`;
+  target.innerHTML = `<div class="eval-summary"><div class="eval-metric"><span>Questions</span><b>${Number(result.count)}</b></div><div class="eval-metric"><span>Baseline latency</span><b>${avg(summary.baseline_mean_latency_ms)}</b></div><div class="eval-metric"><span>Agent latency</span><b>${avg(summary.agent_mean_latency_ms)}</b></div><div class="eval-metric"><span>Agent mean calls</span><b>${Number(summary.agent_mean_tool_calls || 0).toFixed(1)}</b></div></div><div class="eval-summary"><div class="eval-metric"><span>Baseline prompt tokens</span><b>${Number(summary.baseline_prompt_tokens || 0).toLocaleString()}</b></div><div class="eval-metric"><span>Agent prompt tokens</span><b>${Number(summary.agent_prompt_tokens || 0).toLocaleString()}</b></div><div class="eval-metric"><span>Baseline output tokens</span><b>${Number(summary.baseline_output_tokens || 0).toLocaleString()}</b></div><div class="eval-metric"><span>Agent output tokens</span><b>${Number(summary.agent_output_tokens || 0).toLocaleString()}</b></div></div><div class="eval-table-wrap"><table class="eval-table"><thead><tr><th>Type / question</th><th>Baseline</th><th>Agent</th><th>Score</th></tr></thead><tbody>${result.results.map((row, i) => `<tr><td><b>${escapeHTML(row.category || `Q${i + 1}`)}</b><br>${escapeHTML(row.question)}</td><td>${escapeHTML((row.baseline?.answer || '').slice(0, 220))}</td><td>${escapeHTML((row.agent?.answer || '').slice(0, 220))}</td><td><button class="eval-mark" data-score-row="${i}" data-target="baseline" aria-pressed="false">Baseline ✓</button> <button class="eval-mark" data-score-row="${i}" data-target="agent" aria-pressed="false">Agent ✓</button></td></tr>`).join('')}</tbody></table></div><button class="button button-outline" id="export-evaluation" style="margin-top:10px">Export run results</button>`;
+}
+
+async function runEvaluation() {
+  if (!state.evaluation.length) return;
+  const button = $('#run-evaluation');
+  const target = $('#eval-results');
+  setBusy(button, true, `Running ${state.evaluation.length} question pairs…`);
+  target.innerHTML = '<div class="loading-line">Running the baseline and bounded agent for each imported question. The first embedding call may download the model.</div>';
+  try {
+    const result = await api('/api/evaluate', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ questions: state.evaluation }) });
+    renderEvaluation(result);
+    toast(`Completed ${result.count} baseline/agent comparisons.`, 'success');
+  } catch (error) {
+    target.innerHTML = `<p class="evidence-text">${escapeHTML(error.message)}</p>`;
+    toast(error.message, 'error');
+  } finally { setBusy(button, false, 'Run comparison'); }
+}
+
+function setupInteractions() {
+  $('#ask-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const question = $('#question-input').value.trim();
+    if (!question) return;
+    const button = $('#ask-button');
+    setBusy(button, true, 'Following the evidence…');
+    $('#answer-area').innerHTML = '<div class="empty-answer"><span class="loading-line">Routing to the evidence</span></div>';
+    try {
+      const result = await api('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question }) });
+      renderAnswer(result); await loadRuns();
+      $('#activity').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } catch (error) {
+      $('#answer-area').innerHTML = `<div class="empty-answer"><div class="answer-glyph">!</div><div><b>That run did not complete.</b><span>${escapeHTML(error.message)}</span></div></div>`;
+      toast(error.message, 'error');
+    } finally { setBusy(button, false, 'Trace the evidence'); }
+  });
+  $$('.prompt-chip').forEach(button => button.addEventListener('click', () => {
+    $('#question-input').value = button.dataset.prompt || '';
+    $('#question-input').focus();
+    $('#question-input').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }));
+  $('#choose-files').addEventListener('click', () => $('#paper-files').click());
+  $('#paper-files').addEventListener('change', event => uploadFiles(event.target.files));
+  const uploadCard = $('#upload-card');
+  ['dragenter', 'dragover'].forEach(name => uploadCard.addEventListener(name, event => { event.preventDefault(); uploadCard.classList.add('dragging'); }));
+  ['dragleave', 'drop'].forEach(name => uploadCard.addEventListener(name, event => { event.preventDefault(); uploadCard.classList.remove('dragging'); }));
+  uploadCard.addEventListener('drop', event => uploadFiles(event.dataTransfer.files));
+  $('#paper-list').addEventListener('click', async event => {
+    const button = event.target.closest('[data-remove-paper]');
+    if (!button) return;
+    button.disabled = true;
+    try { await api(`/api/papers/${encodeURIComponent(button.dataset.removePaper)}`, { method: 'DELETE' }); await loadPapers(); toast('Paper removed from the local corpus.', 'success'); }
+    catch (error) { toast(error.message, 'error'); button.disabled = false; }
+  });
+  $('#download-template').addEventListener('click', benchmarkTemplate);
+  $('#eval-file').addEventListener('change', async event => {
+    const file = event.target.files?.[0]; if (!file) return;
+    try {
+      const rows = parseCSV(await file.text());
+      if (!rows.length) throw new Error('No question rows found.');
+      state.evaluation = rows;
+      $('#eval-selected').textContent = `${file.name} · ${rows.length} questions ready · ${rows.filter(row => row.expected_answer).length} expected answers supplied`;
+      $('#run-evaluation').disabled = false;
+      toast(`Loaded ${rows.length} benchmark questions.`, 'success');
+    } catch (error) { toast(error.message, 'error'); }
+    event.target.value = '';
+  });
+  $('#run-evaluation').addEventListener('click', runEvaluation);
+  $('#eval-results').addEventListener('click', event => {
+    const score = event.target.closest('[data-score-row]');
+    if (score) {
+      const pressed = score.getAttribute('aria-pressed') === 'true';
+      score.setAttribute('aria-pressed', String(!pressed));
+    }
+    if (event.target.id === 'export-evaluation' && state.benchmark) {
+      const blob = new Blob([JSON.stringify({ exported_at: new Date().toISOString(), ...state.benchmark }, null, 2)], { type: 'application/json' });
+      const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'papertrail-evaluation-results.json'; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 900);
+    }
+  });
+  const navToggle = $('#mobile-menu');
+  navToggle.addEventListener('click', () => {
+    const open = navToggle.getAttribute('aria-expanded') !== 'true';
+    navToggle.setAttribute('aria-expanded', String(open));
+    $('.main-nav').classList.toggle('open', open);
+  });
+  $$('.main-nav a').forEach(link => link.addEventListener('click', () => {
+    $('.main-nav').classList.remove('open'); navToggle.setAttribute('aria-expanded', 'false');
+  }));
+}
+
+mountPaperScene($('#paper-scene'));
+setupInteractions();
+checkHealth();
+loadPapers();
+loadRuns();

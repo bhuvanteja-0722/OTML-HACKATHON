@@ -1,0 +1,109 @@
+from __future__ import annotations
+
+import hashlib
+import re
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+
+import fitz
+from langchain_core.documents import Document
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+from qdrant_client import models
+
+from ..config import settings
+from ..db import connect
+from .vectors import vector_store
+
+
+def _guess_title(text: str, filename: str) -> str:
+    for line in text.splitlines():
+        clean = re.sub(r"\s+", " ", line).strip()
+        if 10 < len(clean) < 180 and not clean.lower().startswith(("arxiv:", "abstract", "contents")):
+            return clean
+    return Path(filename).stem.replace("_", " ").replace("-", " ").title()
+
+
+def index_pdf(filename: str, content: bytes) -> dict:
+    if not content.startswith(b"%PDF"):
+        raise ValueError("The uploaded file is not a readable PDF.")
+    paper_id = hashlib.sha256(content).hexdigest()[:24]
+    with fitz.open(stream=content, filetype="pdf") as pdf:
+        pages = [page.get_text("text") or "" for page in pdf]
+    full_text = "\n".join(pages)
+    title = _guess_title(full_text, filename)
+    splitter = RecursiveCharacterTextSplitter(chunk_size=1150, chunk_overlap=180, add_start_index=True)
+    documents: list[Document] = []
+    for page_number, page_text in enumerate(pages, start=1):
+        text = page_text.strip()
+        if not text:
+            continue
+        section = "Paper text"
+        for line in text.splitlines():
+            clean = re.sub(r"\s+", " ", line).strip()
+            if len(clean) < 90 and re.match(r"^(\d+(\.\d+)*\s+)?[A-Z][^.!?]{2,80}$", clean):
+                section = clean
+                break
+        parts = splitter.split_text(text)
+        for chunk_index, part in enumerate(parts):
+            point_id = str(uuid.uuid5(uuid.NAMESPACE_URL, f"{paper_id}:{page_number}:{chunk_index}:{part[:100]}"))
+            documents.append(Document(page_content=part, metadata={
+                "paper_id": paper_id, "paper_title": title, "filename": filename,
+                "section": section, "page": page_number, "chunk_id": point_id,
+            }))
+    if not documents:
+        raise ValueError("No selectable text was found in this PDF. OCR it first, then upload the searchable PDF.")
+
+    with connect() as con:
+        existing = con.execute("SELECT id FROM papers WHERE id=?", (paper_id,)).fetchone()
+        if existing:
+            con.execute("DELETE FROM papers WHERE id=?", (paper_id,))
+        con.execute("INSERT INTO papers VALUES(?,?,?,?,?,?)", (
+            paper_id, title, filename, len(pages), len(documents), datetime.now(timezone.utc).isoformat()
+        ))
+        con.executemany("INSERT INTO chunks VALUES(?,?,?,?,?)", [
+            (doc.metadata["chunk_id"], paper_id, doc.metadata["section"], doc.metadata["page"], doc.page_content)
+            for doc in documents
+        ])
+    vector_store().add_documents(documents, ids=[doc.metadata["chunk_id"] for doc in documents])
+    return {"id": paper_id, "title": title, "filename": filename, "page_count": len(pages), "chunk_count": len(documents)}
+
+
+def delete_paper(paper_id: str) -> bool:
+    with connect() as con:
+        row = con.execute("SELECT id FROM papers WHERE id=?", (paper_id,)).fetchone()
+        if not row:
+            return False
+        ids = [x[0] for x in con.execute("SELECT id FROM chunks WHERE paper_id=?", (paper_id,)).fetchall()]
+        con.execute("DELETE FROM papers WHERE id=?", (paper_id,))
+    if ids:
+        vector_store().client.delete(settings.qdrant_collection, points_selector=models.PointIdsList(points=ids))
+    return True
+
+
+def search_index(query: str, limit: int = 6, paper_id: str | None = None) -> list[dict]:
+    store = vector_store()
+    filters = None
+    if paper_id:
+        # Qdrant's LangChain filter syntax uses payload metadata.
+        filters = {"paper_id": paper_id}
+    results = store.similarity_search_with_relevance_scores(query, k=limit, filter=filters)
+    return [{
+        "paper_id": doc.metadata.get("paper_id", ""),
+        "title": doc.metadata.get("paper_title", doc.metadata.get("title", "Untitled paper")),
+        "filename": doc.metadata.get("filename", ""),
+        "section": doc.metadata.get("section", "Paper text"),
+        "page": doc.metadata.get("page", 1),
+        "text": doc.page_content,
+        "score": float(score),
+        "url": doc.metadata.get("url", ""),
+    } for doc, score in results]
+
+
+def read_section(paper_id: str, section: str) -> list[dict]:
+    with connect() as con:
+        paper = con.execute("SELECT title,filename FROM papers WHERE id=?", (paper_id,)).fetchone()
+        if not paper:
+            return []
+        rows = con.execute("SELECT section,page,body FROM chunks WHERE paper_id=? AND (lower(section) LIKE ? OR lower(body) LIKE ?) ORDER BY page LIMIT 8", (paper_id, f"%{section.lower()}%", f"%{section.lower()}%")).fetchall()
+    return [{"paper_id": paper_id, "title": paper["title"], "filename": paper["filename"], "section": row["section"], "page": row["page"], "text": row["body"], "score": 1.0, "url": ""} for row in rows]
