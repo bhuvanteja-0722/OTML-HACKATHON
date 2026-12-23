@@ -17,6 +17,7 @@ FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
 app = FastAPI(title="PaperTrail", version="0.1.0", description="Agentic research-paper assistant")
 app.mount("/assets", StaticFiles(directory=FRONTEND / "assets"), name="assets")
+MAX_UPLOAD_BYTES = 35 * 1024 * 1024
 
 
 @app.on_event("startup")
@@ -68,8 +69,8 @@ def papers() -> list[dict[str, Any]]:
 def upload_paper(file: UploadFile = File(...)) -> dict[str, Any]:
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=415, detail="Upload a PDF research paper.")
-    content = file.file.read()
-    if len(content) > 35 * 1024 * 1024:
+    content = file.file.read(MAX_UPLOAD_BYTES + 1)
+    if len(content) > MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="PDFs must be 35 MB or smaller.")
     try:
         return index_pdf(file.filename, content)
@@ -113,15 +114,24 @@ def evaluate(payload: EvaluationRequest) -> dict[str, Any]:
     for item in payload.questions:
         baseline = run_baseline(item.question)
         agent = run_research(item.question)
+        route = [step.get("tool", "") for step in agent.get("trace", []) if step.get("kind") == "tool"]
         rows.append({"question": item.question, "category": item.category, "expected_answer": item.expected_answer,
-                     "baseline": baseline, "agent": agent, "agent_correct": None, "baseline_correct": None})
+                     "baseline": baseline, "agent": agent, "agent_route": route,
+                     "agent_correct": None, "baseline_correct": None})
     def mean(key: str, run: str) -> float:
         return sum(row[run].get(key, 0) for row in rows) / len(rows)
+    route_counts: dict[str, int] = {}
+    for row in rows:
+        route_name = " → ".join(row["agent_route"]) or "no retrieval route"
+        route_counts[route_name] = route_counts.get(route_name, 0) + 1
     return {"count": len(rows), "results": rows,
             "summary": {"baseline_mean_latency_ms": mean("latency_ms", "baseline"),
                         "agent_mean_latency_ms": mean("latency_ms", "agent"),
                         "baseline_mean_tool_calls": mean("tool_calls", "baseline"),
                         "agent_mean_tool_calls": mean("tool_calls", "agent"),
+                        "agent_route_counts": route_counts,
+                        "baseline_mean_sources": sum(len(row["baseline"].get("sources", [])) for row in rows) / len(rows),
+                        "agent_mean_sources": sum(len(row["agent"].get("sources", [])) for row in rows) / len(rows),
                         "baseline_prompt_tokens": sum(row["baseline"].get("prompt_tokens", 0) for row in rows),
                         "agent_prompt_tokens": sum(row["agent"].get("prompt_tokens", 0) for row in rows),
                         "baseline_output_tokens": sum(row["baseline"].get("output_tokens", 0) for row in rows),
