@@ -2,7 +2,7 @@ import { mountPaperScene } from './scene.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-const state = { papers: [], passages: 0, evaluation: [], benchmark: null, toastTimer: null };
+const state = { papers: [], passages: 0, evaluation: [], benchmark: null, scores: [], toastTimer: null };
 
 function escapeHTML(value = '') {
   return String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
@@ -179,6 +179,7 @@ function parseCSV(text) {
 
 function renderEvaluation(result) {
   state.benchmark = result;
+  state.scores = result.results.map(() => ({ baseline: false, agent: false }));
   const target = $('#eval-results');
   const summary = result.summary || {};
   const avg = value => `${(Number(value || 0) / 1000).toFixed(1)}s`;
@@ -253,11 +254,14 @@ function setupInteractions() {
   $('#eval-results').addEventListener('click', event => {
     const score = event.target.closest('[data-score-row]');
     if (score) {
+      const row = Number(score.dataset.scoreRow);
+      const target = score.dataset.target;
       const pressed = score.getAttribute('aria-pressed') === 'true';
+      state.scores[row][target] = !pressed;
       score.setAttribute('aria-pressed', String(!pressed));
     }
     if (event.target.id === 'export-evaluation' && state.benchmark) {
-      const blob = new Blob([JSON.stringify({ exported_at: new Date().toISOString(), ...state.benchmark }, null, 2)], { type: 'application/json' });
+      const blob = new Blob([JSON.stringify({ exported_at: new Date().toISOString(), ...state.benchmark, manual_scores: state.scores }, null, 2)], { type: 'application/json' });
       const link = document.createElement('a'); link.href = URL.createObjectURL(blob); link.download = 'papertrail-evaluation-results.json'; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 900);
     }
   });
