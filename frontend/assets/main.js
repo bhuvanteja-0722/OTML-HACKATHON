@@ -2,7 +2,13 @@ import { mountPaperScene } from './scene.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-const state = { papers: [], passages: 0, evaluation: [], benchmark: null, scores: [], toastTimer: null };
+const state = { papers: [], passages: 0, evaluation: [], benchmark: null, scores: [], toastTimer: null, currentQuestion: '', currentResult: null, selectedPapers: new Set(), reading: readLocal('papertrail-reading', {}), notebook: readLocal('papertrail-notebook', []) };
+
+function readLocal(key, fallback) {
+  try { const value = JSON.parse(localStorage.getItem(key)); return value ?? fallback; } catch { return fallback; }
+}
+
+function saveLocal(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { toast('Browser storage is full. Export your notebook to keep a backup.', 'error'); } }
 
 function escapeHTML(value = '') {
   return String(value).replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[character]));
@@ -44,7 +50,18 @@ function renderPapers(papers) {
     list.innerHTML = '<div class="empty-library"><span class="empty-library-icon">▤</span><b>No papers in this collection yet.</b><p>Upload a few papers to enable grounded local search and comparison.</p></div>';
     return;
   }
-  list.innerHTML = papers.map((paper, index) => `<article class="paper-row"><span class="paper-index">${String(index + 1).padStart(2, '0')}</span><div><h4>${escapeHTML(paper.title)}</h4><p>${escapeHTML(paper.filename)} · ${Number(paper.page_count)} pages · ${Number(paper.chunk_count)} passages</p></div><button class="paper-remove" data-remove-paper="${escapeHTML(paper.id)}" aria-label="Remove ${escapeHTML(paper.title)}">Remove</button></article>`).join('');
+  const query = ($('#library-search')?.value || '').trim().toLowerCase();
+  const visible = papers.filter(paper => `${paper.title} ${paper.filename}`.toLowerCase().includes(query));
+  list.innerHTML = visible.length ? visible.map((paper, index) => `<article class="paper-row"><label class="compare-select" title="Select for comparison"><input type="checkbox" data-compare-paper="${escapeHTML(paper.id)}" ${state.selectedPapers.has(paper.id) ? 'checked' : ''} aria-label="Select ${escapeHTML(paper.title)} for comparison"></label><span class="paper-index">${String(index + 1).padStart(2, '0')}</span><div class="paper-details"><h4>${escapeHTML(paper.title)}</h4><p>${escapeHTML(paper.filename)} · ${Number(paper.page_count)} pages · ${Number(paper.chunk_count)} passages</p><select class="reading-state" data-reading-paper="${escapeHTML(paper.id)}" aria-label="Reading status for ${escapeHTML(paper.title)}"><option value="to-read" ${state.reading[paper.id] !== 'reading' && state.reading[paper.id] !== 'read' ? 'selected' : ''}>To read</option><option value="reading" ${state.reading[paper.id] === 'reading' ? 'selected' : ''}>Reading</option><option value="read" ${state.reading[paper.id] === 'read' ? 'selected' : ''}>Read</option></select></div><button class="paper-remove" data-remove-paper="${escapeHTML(paper.id)}" aria-label="Remove ${escapeHTML(paper.title)}">Remove</button></article>`).join('') : '<div class="empty-library"><b>No matching papers.</b><p>Try another title or filename.</p></div>';
+  renderCompareTray();
+}
+
+function renderCompareTray() {
+  const tray = $('#compare-tray');
+  if (!tray) return;
+  tray.hidden = state.selectedPapers.size < 2;
+  $('#compare-count').textContent = `${state.selectedPapers.size} selected`;
+  $('#compare-papers').disabled = state.selectedPapers.size < 2;
 }
 
 async function loadPapers() {
@@ -77,6 +94,7 @@ function renderTrace(trace = []) {
 
 function renderAnswer(result) {
   const answer = $('#answer-area');
+  state.currentResult = result;
   const coverage = (result.evidence_coverage || []).map(item => {
     const sourceIndex = (result.sources || []).findIndex(source => source.paper_id === item.paper_id);
     const jump = item.covered && sourceIndex >= 0 ? `<a href="#evidence-${sourceIndex + 1}" aria-label="View ${escapeHTML(item.title)} evidence">↗</a>` : '';
@@ -84,8 +102,40 @@ function renderAnswer(result) {
   }).join('');
   const coveragePanel = coverage ? `<section class="coverage-panel"><div class="coverage-head"><b>Evidence coverage</b><span>${(result.evidence_gaps || []).length ? `${result.evidence_gaps.length} GAP${result.evidence_gaps.length === 1 ? '' : 'S'}` : 'ALL REQUIREMENTS FOUND'}</span></div>${coverage}</section>` : '';
   const provider = ({ lyzr: 'Gemini route → Lyzr synthesis', gemini: 'Gemini route + synthesis', gemini_fallback: 'Lyzr unavailable · Gemini fallback', evidence_only: 'Evidence only · model unavailable' })[result.synthesis_provider] || 'Grounded synthesis';
-  answer.innerHTML = `<section class="result-block"><div class="result-header"><h3>Grounded answer</h3><span class="result-meta">${escapeHTML(provider)} · ${Number(result.tool_calls || 0)} retrieval calls · ${(Number(result.latency_ms || 0) / 1000).toFixed(1)} sec</span></div>${coveragePanel}<div class="answer-copy">${escapeHTML(result.answer || 'No answer text returned.')}</div><div class="result-grid"><section class="evidence-stack"><div class="stack-title"><span>Source passages</span><span>${(result.sources || []).length} SOURCES</span></div>${renderEvidence(result.sources || [])}</section><section class="trace-stack"><div class="stack-title"><span>Agent trace</span><span>MAX 5 CALLS</span></div>${renderTrace(result.trace || [])}</section></div></section>`;
+  const saved = state.notebook.some(item => item.question === state.currentQuestion && item.answer === result.answer);
+  answer.innerHTML = `<section class="result-block"><div class="result-header"><h3>Grounded answer</h3><div class="answer-actions"><span class="result-meta">${escapeHTML(provider)} · ${Number(result.tool_calls || 0)} retrieval calls · ${(Number(result.latency_ms || 0) / 1000).toFixed(1)} sec</span><button class="button button-outline" id="save-answer" type="button" ${saved ? 'disabled' : ''}>${saved ? 'Saved to notebook' : 'Save answer'}</button><button class="button button-outline" id="download-answer" type="button">Export Markdown</button></div></div>${coveragePanel}<div class="answer-copy">${escapeHTML(result.answer || 'No answer text returned.')}</div><div class="result-grid"><section class="evidence-stack"><div class="stack-title"><span>Source passages</span><span>${(result.sources || []).length} SOURCES</span></div>${renderEvidence(result.sources || [])}</section><section class="trace-stack"><div class="stack-title"><span>Agent trace</span><span>MAX 5 CALLS</span></div>${renderTrace(result.trace || [])}</section></div></section>`;
+  $('#save-answer')?.addEventListener('click', saveCurrentAnswer);
+  $('#download-answer')?.addEventListener('click', () => downloadMarkdown(`${state.currentQuestion}\n\n${result.answer}${sourceMarkdown(result.sources || [])}`, 'papertrail-research-answer.md'));
   answer.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
+}
+
+function sourceMarkdown(sources) {
+  if (!sources.length) return '\n\n## Sources\nNo source passages returned.';
+  return `\n\n## Evidence sources\n${sources.map((source, index) => {
+    const location = source.page ? (String(source.filename || '').toLowerCase().endsWith('.pptx') ? `slide ${source.page}` : `p. ${source.page}`) : source.section || 'source';
+    return `\n### [${index + 1}] ${source.title || 'Untitled source'} — ${location}\n${source.section || ''}\n\n> ${(source.text || '').replaceAll('\n', ' ').slice(0, 1000)}\n\nPaper ID: ${source.paper_id || 'external'} · Chunk ID: ${source.chunk_id || 'n/a'}${source.source_url ? ` · [Open source](${source.source_url})` : source.url ? ` · [Open source](${source.url})` : ''}`;
+  }).join('\n')}`;
+}
+
+function downloadMarkdown(text, filename) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }));
+  link.download = filename; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function saveCurrentAnswer() {
+  if (!state.currentResult || !state.currentQuestion) return;
+  if (state.notebook.some(item => item.question === state.currentQuestion && item.answer === state.currentResult.answer)) return;
+  state.notebook.unshift({ id: crypto.randomUUID(), question: state.currentQuestion, answer: state.currentResult.answer || '', sources: state.currentResult.sources || [], saved_at: new Date().toISOString(), note: '' });
+  saveLocal('papertrail-notebook', state.notebook);
+  renderNotebook(); renderAnswer(state.currentResult); toast('Answer and source passages saved to your notebook.', 'success');
+}
+
+function renderNotebook() {
+  const list = $('#notebook-list');
+  if (!list) return;
+  $('#notebook-count').textContent = `${state.notebook.length} saved answer${state.notebook.length === 1 ? '' : 's'}`;
+  list.innerHTML = state.notebook.length ? state.notebook.map(item => `<article class="notebook-entry"><div class="notebook-entry-head"><div><span class="panel-kicker">SAVED / ${new Date(item.saved_at).toLocaleDateString()}</span><h3>${escapeHTML(item.question)}</h3></div><div class="notebook-entry-actions"><button class="button button-outline" data-export-note="${escapeHTML(item.id)}">Export</button><button class="paper-remove" data-delete-note="${escapeHTML(item.id)}">Remove</button></div></div><p class="notebook-answer">${escapeHTML(item.answer).slice(0, 950)}${item.answer.length > 950 ? '…' : ''}</p><details class="notebook-sources"><summary>${(item.sources || []).length} cited source passages</summary>${renderEvidence(item.sources || [])}</details><label class="note-label">Your research note<textarea data-note-id="${escapeHTML(item.id)}" rows="2" placeholder="Add a thought, follow-up, or limitation">${escapeHTML(item.note || '')}</textarea></label></article>`).join('') : '<div class="empty-activity">Save a grounded answer to keep its source passages and citations here.</div>';
 }
 
 function renderRuns(runs) {
@@ -234,6 +284,7 @@ function setupInteractions() {
     setBusy(button, true, 'Following the evidence…');
     $('#answer-area').innerHTML = '<div class="empty-answer"><span class="loading-line">Routing to the evidence</span></div>';
     try {
+      state.currentQuestion = question;
       const result = await api('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question }) });
       renderAnswer(result); await loadRuns();
       $('#activity').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
@@ -259,6 +310,44 @@ function setupInteractions() {
     button.disabled = true;
     try { await api(`/api/papers/${encodeURIComponent(button.dataset.removePaper)}`, { method: 'DELETE' }); await loadPapers(); toast('Paper removed from the local corpus.', 'success'); }
     catch (error) { toast(error.message, 'error'); button.disabled = false; }
+  });
+  $('#paper-list').addEventListener('change', event => {
+    const check = event.target.closest('[data-compare-paper]');
+    if (check) {
+      if (check.checked) state.selectedPapers.add(check.dataset.comparePaper); else state.selectedPapers.delete(check.dataset.comparePaper);
+      renderCompareTray();
+    }
+    const status = event.target.closest('[data-reading-paper]');
+    if (status) { state.reading[status.dataset.readingPaper] = status.value; saveLocal('papertrail-reading', state.reading); toast('Reading status saved on this device.', 'success'); }
+  });
+  $('#library-search').addEventListener('input', () => renderPapers(state.papers));
+  $('#compare-papers').addEventListener('click', () => {
+    const selected = state.papers.filter(paper => state.selectedPapers.has(paper.id));
+    if (selected.length < 2) return;
+    const titles = selected.map(paper => `“${paper.title}”`).join(', ');
+    $('#question-input').value = `Compare ${titles}. Cover the research question, method, evaluation, main findings, limitations, and cite evidence for each paper. State clearly where either paper is missing evidence.`;
+    $('#question-input').focus(); $('#workspace').scrollIntoView({ behavior: 'smooth' });
+  });
+  $('#clear-selection').addEventListener('click', () => { state.selectedPapers.clear(); renderPapers(state.papers); });
+  $('#export-notebook').addEventListener('click', () => {
+    if (!state.notebook.length) { toast('Save an answer before exporting the notebook.', 'error'); return; }
+    const text = `# PaperTrail Research Notebook\n\nExported ${new Date().toLocaleString()}\n${state.notebook.map((item, index) => `\n---\n\n## ${index + 1}. ${item.question}\n\n${item.answer}\n${item.note ? `\n### Research note\n${item.note}\n` : ''}${sourceMarkdown(item.sources || [])}`).join('\n')}`;
+    downloadMarkdown(text, 'papertrail-research-notebook.md');
+  });
+  $('#notebook-list').addEventListener('click', event => {
+    const remove = event.target.closest('[data-delete-note]');
+    if (remove) { state.notebook = state.notebook.filter(item => item.id !== remove.dataset.deleteNote); saveLocal('papertrail-notebook', state.notebook); renderNotebook(); toast('Saved answer removed.', 'success'); return; }
+    const exportButton = event.target.closest('[data-export-note]');
+    if (exportButton) {
+      const item = state.notebook.find(entry => entry.id === exportButton.dataset.exportNote);
+      if (item) downloadMarkdown(`# ${item.question}\n\n${item.answer}${item.note ? `\n\n## Research note\n${item.note}` : ''}${sourceMarkdown(item.sources || [])}`, 'papertrail-saved-answer.md');
+    }
+  });
+  $('#notebook-list').addEventListener('change', event => {
+    const note = event.target.closest('[data-note-id]');
+    if (!note) return;
+    const item = state.notebook.find(entry => entry.id === note.dataset.noteId);
+    if (item) { item.note = note.value; saveLocal('papertrail-notebook', state.notebook); toast('Research note saved on this device.', 'success'); }
   });
   $('#download-template').addEventListener('click', benchmarkTemplate);
   $('#eval-file').addEventListener('change', async event => {
@@ -301,6 +390,7 @@ function setupInteractions() {
 
 mountPaperScene($('#paper-scene'));
 setupInteractions();
+renderNotebook();
 checkHealth();
 loadPapers();
 loadRuns();

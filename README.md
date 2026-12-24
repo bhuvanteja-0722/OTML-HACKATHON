@@ -14,6 +14,7 @@
 - Records each run's retrieval route, sources, latency, and reported model token counts.
 - Compares a one-pass retrieval baseline with the agent on an imported CSV question set (up to 30 questions).
 - Includes an original interactive Three.js research-paper stack and citation graph.
+- Includes a searchable paper library with local reading status, selected-paper comparison prompts, and a browser-local research notebook. Saved answers retain their source passages and can be annotated and exported as Markdown.
 
 The browser app and backend are separate pieces of a regular web project. The Colab notebook informed the model and retrieval choices; PaperTrail runs locally and does not need Colab.
 
@@ -78,6 +79,7 @@ data/               Local-only corpus and run database
 - PDF extraction uses selectable text; it does not run OCR. DOCX tables and paragraphs, PPTX slide text, and plain text/Markdown/CSV files are indexed locally.
 - Uploaded original PDFs and the extracted index are stored locally under `data/`; they are not included in Git.
 - Keep provider keys in `backend/.env` or environment variables. Never commit `.env` files or place keys in frontend code. The health endpoint reports only whether each provider is configured.
+- Reading status and saved notebook entries are kept in the current browser's local storage. Export the notebook to Markdown for a portable backup; clearing browser storage removes these local-only items.
 - On macOS/Linux, PaperTrail restricts local data directories to owner access and database/source files to owner read/write access. If a key was ever committed or shared, revoke it with its provider and create a replacement.
 - arXiv search requires network access from the backend.
 - Evaluation runs call both answer paths for each question and can take time, especially during the initial embedding-model download.
