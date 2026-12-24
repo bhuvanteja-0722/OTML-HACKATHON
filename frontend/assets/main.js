@@ -55,9 +55,11 @@ async function loadPapers() {
 function renderEvidence(sources = []) {
   if (!sources.length) return '<p class="evidence-text">No source passages were returned for this question.</p>';
   return sources.map((source, index) => {
-    const meta = [source.section || 'Paper text', source.page ? `p. ${source.page}` : '', source.published || ''].filter(Boolean).join(' · ');
+    const filename = String(source.filename || '').toLowerCase();
+    const location = source.page && filename.endsWith('.pdf') ? `p. ${source.page}` : source.page && filename.endsWith('.pptx') ? `slide ${source.page}` : '';
+    const meta = [source.section || 'Paper text', location, source.published || ''].filter(Boolean).join(' · ');
     const sourceHref = source.source_url || source.url;
-    const link = sourceHref ? `<a class="evidence-link" href="${escapeHTML(sourceHref)}" target="_blank" rel="noreferrer">${source.source_url ? 'Open cited PDF page' : 'Open arXiv source'} ↗</a>` : '';
+    const link = sourceHref ? `<a class="evidence-link" href="${escapeHTML(sourceHref)}" target="_blank" rel="noreferrer">${source.source_url ? (filename.endsWith('.pdf') ? 'Open cited PDF page' : 'Download source document') : 'Open arXiv source'} ↗</a>` : '';
     const signals = [source.dense_score != null ? `VECTOR ${Number(source.dense_score).toFixed(2)}` : '', source.keyword_score != null ? 'LEXICAL MATCH' : '', source.score != null ? `FUSED ${Number(source.score).toFixed(2)}` : ''].filter(Boolean);
     const signalMarkup = signals.length ? `<div class="evidence-signals">${signals.map(signal => `<span>${escapeHTML(signal)}</span>`).join('')}</div>` : '';
     const passage = [source.paper_id ? `<span class="passage-id" title="${escapeHTML(source.paper_id)}">PAPER ${escapeHTML(source.paper_id.slice(0, 8))}</span>` : '', source.chunk_id ? `<span class="passage-id" title="${escapeHTML(source.chunk_id)}">CHUNK ${escapeHTML(source.chunk_id.slice(0, 10))}</span>` : ''].join('');
@@ -123,11 +125,11 @@ async function checkHealth() {
 
 async function uploadFiles(files) {
   const status = $('#upload-status');
-  const pdfs = [...files].filter(file => file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'));
-  if (!pdfs.length) { toast('Choose PDF research papers to index.', 'error'); return; }
-  for (let index = 0; index < pdfs.length; index++) {
-    const file = pdfs[index];
-    status.textContent = `Indexing ${index + 1}/${pdfs.length} · ${file.name}`;
+  const supported = [...files].filter(file => /\.(pdf|docx|pptx|txt|md|csv)$/i.test(file.name));
+  if (!supported.length) { toast('Choose PDF, DOCX, PPTX, TXT, Markdown, or CSV files.', 'error'); return; }
+  for (let index = 0; index < supported.length; index++) {
+    const file = supported[index];
+    status.textContent = `Indexing ${index + 1}/${supported.length} · ${file.name}`;
     const body = new FormData(); body.append('file', file);
     try {
       const result = await api('/api/papers', { method: 'POST', body });
@@ -136,7 +138,7 @@ async function uploadFiles(files) {
       toast(`${file.name}: ${error.message}`, 'error');
     }
   }
-  status.textContent = 'PDF · up to 35 MB each · selectable text required';
+  status.textContent = 'PDF · DOCX · PPTX · TXT · MD · CSV · 35 MB max';
   $('#paper-files').value = '';
   await loadPapers();
 }

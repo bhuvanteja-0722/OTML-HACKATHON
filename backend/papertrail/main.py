@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import mimetypes
 from pathlib import Path
 import re
 from typing import Any
@@ -10,9 +11,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .config import settings
-from .db import initialize, list_papers, recent_runs
+from .db import connect, initialize, list_papers, recent_runs
 from .services.agent import run_baseline, run_research
-from .services.papers import delete_paper, index_pdf
+from .services.papers import SUPPORTED_EXTENSIONS, delete_paper, index_document
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 
@@ -72,27 +73,37 @@ def papers() -> list[dict[str, Any]]:
 def paper_source(paper_id: str) -> FileResponse:
     if not re.fullmatch(r"[a-f0-9]{24}", paper_id):
         raise HTTPException(status_code=404, detail="Paper source not found.")
-    path = settings.data_dir / "papers" / f"{paper_id}.pdf"
+    with connect() as con:
+        paper = con.execute("SELECT filename FROM papers WHERE id=?", (paper_id,)).fetchone()
+    if not paper:
+        raise HTTPException(status_code=404, detail="Source document not found.")
+    filename = Path(paper["filename"]).name
+    suffix = Path(filename).suffix.lower()
+    if suffix not in SUPPORTED_EXTENSIONS:
+        raise HTTPException(status_code=404, detail="Source document not found.")
+    path = settings.data_dir / "papers" / f"{paper_id}{suffix}"
     if not path.is_file():
-        raise HTTPException(status_code=404, detail="The original PDF is not stored for this paper. Re-upload it to open page citations.")
-    return FileResponse(path, media_type="application/pdf", filename=f"papertrail-{paper_id}.pdf", content_disposition_type="inline")
+        raise HTTPException(status_code=404, detail="Original source file is unavailable.")
+    media_type = mimetypes.guess_type(filename)[0] or "application/octet-stream"
+    disposition = "inline" if suffix == ".pdf" else "attachment"
+    return FileResponse(path, media_type=media_type, filename=filename, content_disposition_type=disposition)
 
 
 @app.post("/api/papers")
 def upload_paper(file: UploadFile = File(...)) -> dict[str, Any]:
-    if not file.filename or not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=415, detail="Upload a PDF research paper.")
+    if not file.filename or Path(file.filename).suffix.lower() not in SUPPORTED_EXTENSIONS:
+        raise HTTPException(status_code=415, detail="Upload a PDF, DOCX, PPTX, TXT, Markdown, or CSV file.")
     content = file.file.read(MAX_UPLOAD_BYTES + 1)
     if len(content) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="PDFs must be 35 MB or smaller.")
+        raise HTTPException(status_code=413, detail="Documents must be 35 MB or smaller.")
     try:
-        return index_pdf(file.filename, content)
+        return index_document(file.filename, content)
     except ImportError as exc:
         raise HTTPException(status_code=503, detail=f"Retrieval dependency unavailable: {exc.name}") from exc
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Could not index the paper ({type(exc).__name__}).") from exc
+        raise HTTPException(status_code=500, detail=f"Could not index the document ({type(exc).__name__}).") from exc
 
 
 @app.delete("/api/papers/{paper_id}")

@@ -1,195 +1,259 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 
-function makePageTexture(index = 0) {
+function makeResearchTexture(page = 0) {
   const canvas = document.createElement('canvas');
-  canvas.width = 640;
-  canvas.height = 860;
+  canvas.width = 900;
+  canvas.height = 1200;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#e6e8d9';
+  ctx.fillStyle = '#f2f0e5';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#233326';
-  ctx.font = '700 23px monospace';
-  ctx.fillText('PAPERTRAIL  /  FIELD NOTES', 52, 78);
-  ctx.fillStyle = '#667854';
-  ctx.fillRect(52, 102, 536, 3);
-  ctx.fillStyle = '#17271b';
-  ctx.font = '600 54px Georgia';
-  ctx.fillText(index === 0 ? 'Evidence, connected.' : 'Research / ' + String(index + 1).padStart(2, '0'), 52, 178);
-  ctx.fillStyle = '#405a40';
-  ctx.font = '700 20px monospace';
-  ctx.fillText('QUESTION  →  EVIDENCE  →  CITATION', 54, 222);
-  ctx.fillStyle = '#74866a';
-  ctx.fillRect(54, 247, 528, 2);
-  ctx.fillStyle = '#29382b';
-  ctx.font = '700 18px monospace';
-  ctx.fillText('SEMANTIC + KEYWORD RETRIEVAL', 54, 292);
-  ctx.fillStyle = '#596b55';
-  ctx.font = '18px monospace';
-  const widths = [460, 500, 420, 480, 350, 490, 455, 500, 390, 470, 430, 500, 360, 470];
-  for (let i = 0; i < widths.length; i++) {
-    const y = 335 + i * 27;
-    if (i === 4 || i === 9) {
-      ctx.fillStyle = '#29382b';
-      ctx.font = '700 18px monospace';
-      ctx.fillText(i === 4 ? 'RANK FUSION' : 'SOURCE TRACE', 54, y);
-      ctx.fillStyle = '#596b55';
-      ctx.font = '18px monospace';
-    } else {
-      ctx.fillRect(56, y, widths[(i + index) % widths.length], 3);
+
+  const ink = '#203326';
+  const muted = '#5c7057';
+  const rule = '#aab89a';
+  ctx.fillStyle = muted;
+  ctx.font = '600 21px monospace';
+  ctx.fillText('PAPERTRAIL  /  RESEARCH SYSTEMS', 80, 84);
+  ctx.fillText(page ? 'METHOD NOTE  /  02' : 'RESEARCH BRIEF  /  01', 80, 118);
+  ctx.fillRect(80, 145, 740, 3);
+  ctx.fillStyle = ink;
+  ctx.font = '600 56px Georgia';
+  ctx.fillText(page ? 'How PaperTrail works' : 'Evidence-first research', 80, 225);
+  ctx.fillStyle = muted;
+  ctx.font = '20px monospace';
+  ctx.fillText('QUESTION  →  PASSAGE  →  CITED ANSWER', 82, 270);
+  ctx.fillRect(82, 298, 736, 2);
+
+  const sections = page ? [
+    ['01  ROUTE THE QUESTION', 'Gemini selects corpus search, a named section, or arXiv.'],
+    ['02  RETRIEVE BOTH WAYS', 'MPNet vectors find meaning; SQLite FTS5 finds exact terms.'],
+    ['03  FUSE THE RESULTS', 'Reciprocal rank fusion combines dense and keyword matches.'],
+    ['04  SYNTHESIZE WITH LYZR', 'Answers use only retrieved passages and numbered citations.'],
+    ['05  KEEP THE SOURCE', 'Each claim points to its paper, section, page, and chunk.'],
+  ] : [
+    ['ABSTRACT', 'PaperTrail searches research files and returns answers tied to source passages.'],
+    ['01  HYBRID RETRIEVAL', 'Semantic vector search + exact keyword search, fused with RRF.'],
+    ['02  AGENT ROUTING', 'Gemini chooses a local search, paper section, or recent arXiv work.'],
+    ['03  EVIDENCE COVERAGE', 'Comparisons check each paper and show missing support clearly.'],
+    ['04  SOURCE TRACE', 'Open the cited paper, section, page, slide, or source file.'],
+  ];
+  const starts = page ? [365, 525, 685, 845, 1005] : [365, 525, 685, 845, 1005];
+  sections.forEach(([heading, copy], index) => {
+    const y = starts[index];
+    ctx.fillStyle = ink;
+    ctx.font = '700 21px monospace';
+    ctx.fillText(heading, 82, y);
+    ctx.fillStyle = muted;
+    ctx.font = '19px monospace';
+    const words = copy.split(' ');
+    let line = '';
+    let lineY = y + 38;
+    for (const word of words) {
+      const next = line ? `${line} ${word}` : word;
+      if (ctx.measureText(next).width > 710) {
+        ctx.fillText(line, 84, lineY);
+        line = word;
+        lineY += 29;
+      } else line = next;
     }
-  }
-  ctx.fillStyle = '#233326';
-  ctx.font = '700 17px monospace';
-  ctx.fillText('01    CLAIM → SOURCE → PAGE', 54, 765);
-  ctx.fillStyle = '#405a40';
-  ctx.font = '15px monospace';
-  ctx.fillText('LOCAL INDEX / CITATION TRACE / ' + String(index + 1).padStart(2, '0'), 54, 800);
+    if (line) ctx.fillText(line, 84, lineY);
+    ctx.fillStyle = rule;
+    ctx.fillRect(82, y + 70, 736, 2);
+  });
+  ctx.fillStyle = muted;
+  ctx.font = '600 17px monospace';
+  ctx.fillText(page ? 'PDF · DOCX · PPTX · TXT · MD · CSV' : 'LOCAL INDEX  ·  HYBRID RAG  ·  EVIDENCE CHECKS', 82, 1155);
+
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 8;
   return texture;
 }
 
-function roundedPaper(width, height, radius) {
-  const x = -width / 2, y = -height / 2;
-  const shape = new THREE.Shape();
-  shape.moveTo(x + radius, y);
-  shape.lineTo(x + width - radius, y); shape.quadraticCurveTo(x + width, y, x + width, y + radius);
-  shape.lineTo(x + width, y + height - radius); shape.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
-  shape.lineTo(x + radius, y + height); shape.quadraticCurveTo(x, y + height, x, y + height - radius);
-  shape.lineTo(x, y + radius); shape.quadraticCurveTo(x, y, x + radius, y);
-  const geometry = new THREE.ShapeGeometry(shape, 5);
-  // ShapeGeometry emits position-based UVs; normalize them so the full page canvas is visible.
-  const positions = geometry.attributes.position;
-  const uvs = geometry.attributes.uv;
-  for (let i = 0; i < positions.count; i++) {
-    uvs.setXY(i, (positions.getX(i) - x) / width, (positions.getY(i) - y) / height);
+function makeCurvedPageGeometry(width, height) {
+  const columns = 20;
+  const rows = 8;
+  const positions = [];
+  const uvs = [];
+  const indices = [];
+  for (let row = 0; row <= rows; row++) {
+    const v = row / rows;
+    for (let column = 0; column <= columns; column++) {
+      const u = column / columns;
+      const x = (u - .5) * width;
+      const y = (.5 - v) * height;
+      const z = .045 * Math.sin(u * Math.PI) + .018 * Math.sin(v * Math.PI);
+      positions.push(x, y, z);
+      uvs.push(u, 1 - v);
+      if (row < rows && column < columns) {
+        const a = row * (columns + 1) + column;
+        const b = a + columns + 1;
+        indices.push(a, b, a + 1, b, b + 1, a + 1);
+      }
+    }
   }
-  uvs.needsUpdate = true;
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
   return geometry;
+}
+
+function addPaperStack(root) {
+  const stack = new THREE.Group();
+  root.add(stack);
+  const width = 2.7;
+  const height = 3.55;
+  const sheetMaterial = new THREE.MeshStandardMaterial({ color: 0xd8ddca, roughness: .9 });
+  for (let index = 0; index < 7; index++) {
+    const sheet = new THREE.Mesh(new THREE.BoxGeometry(width, height, .035), sheetMaterial.clone());
+    sheet.material.color.setHex(index % 2 ? 0xe3e5d7 : 0xd3dac6);
+    sheet.position.set(-.045 + index * .012, -.025 - index * .012, -.16 - index * .035);
+    sheet.rotation.z = -.025 + index * .008;
+    stack.add(sheet);
+  }
+
+  const underPage = new THREE.Mesh(
+    makeCurvedPageGeometry(2.57, 3.4),
+    new THREE.MeshStandardMaterial({ map: makeResearchTexture(1), roughness: .9, side: THREE.DoubleSide })
+  );
+  underPage.position.set(0, 0, .095);
+  underPage.visible = false;
+  stack.add(underPage);
+
+  const pagePivot = new THREE.Group();
+  pagePivot.position.set(-1.285, 0, .16);
+  stack.add(pagePivot);
+  const topPage = new THREE.Mesh(
+    makeCurvedPageGeometry(2.57, 3.4),
+    new THREE.MeshStandardMaterial({ map: makeResearchTexture(0), roughness: .9, side: THREE.DoubleSide })
+  );
+  topPage.position.x = 1.285;
+  pagePivot.add(topPage);
+  return { underPage, pagePivot };
 }
 
 export function mountPaperScene(container) {
   if (!container) return () => {};
   try {
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(34, 1, .1, 80);
-    camera.position.set(0.1, 0.3, 8.1);
+    const camera = new THREE.PerspectiveCamera(32, 1, .1, 80);
+    camera.position.set(.12, .32, 7.6);
     const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'high-performance' });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.7));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.6));
     renderer.setClearColor(0x000000, 0);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.08;
     container.replaceChildren(renderer.domElement);
 
-    scene.add(new THREE.AmbientLight(0xdcead4, 1.2));
-    const key = new THREE.DirectionalLight(0xe7f2d5, 3.0);
-    key.position.set(-3, 5, 6); key.intensity = 2.15; scene.add(key);
-    const rim = new THREE.PointLight(0xc8e87a, 22, 11, 2);
-    rim.position.set(2.2, 2.2, -1.5); scene.add(rim);
-    const blue = new THREE.PointLight(0x75c9bb, 12, 9, 2);
-    blue.position.set(-3, -1, -2); scene.add(blue);
+    scene.add(new THREE.HemisphereLight(0xf8f4e5, 0x26352c, 2.1));
+    const key = new THREE.DirectionalLight(0xfff4de, 3.1);
+    key.position.set(-3, 5, 6);
+    scene.add(key);
+    const fill = new THREE.PointLight(0xc8e87a, 10, 9, 2);
+    fill.position.set(3, 1, -1);
+    scene.add(fill);
 
     const root = new THREE.Group();
+    root.rotation.set(-.07, -.12, -.035);
     scene.add(root);
-    const book = new THREE.Group();
-    book.rotation.set(-.19, -.32, -.16);
-    root.add(book);
-
-    const paperGeometry = roundedPaper(2.05, 2.85, .045);
-    const paperMaterial = new THREE.MeshStandardMaterial({ color: 0xcbd1bb, roughness: .76, metalness: 0, side: THREE.DoubleSide });
-    for (let i = 0; i < 7; i++) {
-      const sheet = new THREE.Mesh(paperGeometry, paperMaterial.clone());
-      sheet.material.color.setHex(i === 0 ? 0xb4c18f : 0xc6cdb5 + i * 0x020101);
-      sheet.position.set(.12 + i * .011, -.1 - i * .035, -.22 - i * .026);
-      sheet.rotation.z = -.075 + i * .013;
-      book.add(sheet);
-    }
-    const coverGeometry = roundedPaper(2.16, 2.95, .06);
-    const cover = new THREE.Mesh(coverGeometry, new THREE.MeshStandardMaterial({ color: 0x334738, roughness: .52, metalness: .08, side: THREE.DoubleSide }));
-    cover.position.set(.11, -.11, -.44); cover.rotation.z = -.07; book.add(cover);
-    const page = new THREE.Mesh(roundedPaper(2.02, 2.81, .035), new THREE.MeshStandardMaterial({ map: makePageTexture(), roughness: .86, side: THREE.DoubleSide }));
-    page.position.set(.1, -.08, -.405); page.rotation.z = -.07; book.add(page);
-    const spine = new THREE.Mesh(new THREE.CylinderGeometry(.055, .055, 2.85, 24), new THREE.MeshStandardMaterial({ color: 0x9cb86f, roughness: .44, metalness: .08 }));
-    spine.rotation.z = Math.PI / 2; spine.position.set(-.94, -.09, -.29); book.add(spine);
-    const topEdge = new THREE.Mesh(roundedPaper(2.06, 2.87, .035), new THREE.MeshStandardMaterial({ color: 0xcbd0bb, roughness: .9, side: THREE.DoubleSide }));
-    topEdge.position.set(.09, -.06, -.115); topEdge.rotation.z = -.07; book.add(topEdge);
-    const topPage = new THREE.Mesh(roundedPaper(2.0, 2.79, .035), new THREE.MeshStandardMaterial({ map: makePageTexture(1), roughness: .9, side: THREE.DoubleSide }));
-    topPage.position.set(.08, -.04, -.105); topPage.rotation.z = -.07; book.add(topPage);
-
-    const citationNodes = [
-      new THREE.Vector3(-2.65, .98, -.15), new THREE.Vector3(2.55, 1.24, -.1),
-      new THREE.Vector3(-2.8, -.75, .18), new THREE.Vector3(2.7, -.98, .28),
-      new THREE.Vector3(-1.92, 1.8, -.4), new THREE.Vector3(1.92, 1.95, -.3),
-      new THREE.Vector3(0, -2.05, .1), new THREE.Vector3(0, 2.35, -.35),
-    ];
-    const nodeGroups = [];
-    const pathMaterial = new THREE.LineBasicMaterial({ color: 0x9bbb67, transparent: true, opacity: .54 });
-    citationNodes.forEach((point, index) => {
-      const anchor = point.clone().multiplyScalar(.82);
-      const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([anchor, point]), pathMaterial.clone());
-      line.material.opacity = index === 0 || index === 3 ? .72 : .42;
-      root.add(line);
-      const node = new THREE.Group(); node.position.copy(point); root.add(node);
-      const size = index % 3 === 0 ? .085 : .052;
-      const sphere = new THREE.Mesh(new THREE.IcosahedronGeometry(size, 2), new THREE.MeshStandardMaterial({ color: index % 3 === 0 ? 0xc8e87a : 0x91cfc1, emissive: index % 3 === 0 ? 0x6c892f : 0x275b53, emissiveIntensity: 1.35, roughness: .3, metalness: .18 }));
-      node.add(sphere);
-      const glow = new THREE.Mesh(new THREE.SphereGeometry(size * 2.9, 14, 10), new THREE.MeshBasicMaterial({ color: index % 3 === 0 ? 0xc8e87a : 0x8ccfbd, transparent: true, opacity: .09, depthWrite: false }));
-      node.add(glow);
-      nodeGroups.push({ node, phase: index * .75, base: point.clone() });
-    });
-
-    const dustGeometry = new THREE.BufferGeometry();
-    const dust = new Float32Array(330 * 3);
-    for (let i = 0; i < 330; i++) {
-      dust[i * 3] = (Math.random() - .5) * 7.6;
-      dust[i * 3 + 1] = (Math.random() - .5) * 6.3;
-      dust[i * 3 + 2] = -2.4 - Math.random() * 2.5;
-    }
-    dustGeometry.setAttribute('position', new THREE.BufferAttribute(dust, 3));
-    const starfield = new THREE.Points(dustGeometry, new THREE.PointsMaterial({ color: 0xd1e6aa, size: .018, transparent: true, opacity: .52, sizeAttenuation: true }));
-    scene.add(starfield);
+    const { underPage, pagePivot } = addPaperStack(root);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = true; controls.dampingFactor = .045;
-    controls.enablePan = false; controls.minDistance = 6; controls.maxDistance = 11;
-    controls.minPolarAngle = Math.PI * .32; controls.maxPolarAngle = Math.PI * .68;
-    controls.autoRotate = !matchMedia('(prefers-reduced-motion: reduce)').matches;
-    controls.autoRotateSpeed = .28; controls.target.set(0, .03, 0);
-    const resetButton = document.querySelector('#scene-reset');
-    const resetView = () => controls.reset();
-    resetButton?.addEventListener('click', resetView);
+    controls.enableDamping = true;
+    controls.dampingFactor = .055;
+    controls.enablePan = false;
+    controls.minDistance = 4.1;
+    controls.maxDistance = 10;
+    controls.minPolarAngle = Math.PI * .18;
+    controls.maxPolarAngle = Math.PI * .82;
+    controls.autoRotate = false;
+    controls.target.set(0, 0, 0);
+    controls.update();
 
-    let width = 0, height = 0, active = true, raf = 0;
+    const resetButton = document.querySelector('#scene-reset');
+    const inspectButton = document.querySelector('#scene-inspect');
+    let inside = false;
+    let turnTarget = 0;
+    const resetView = () => {
+      controls.reset();
+      inside = false;
+      turnTarget = 0;
+      pagePivot.visible = true;
+      underPage.visible = false;
+      if (inspectButton) {
+        inspectButton.innerHTML = 'View inside <span aria-hidden="true">↗</span>';
+        inspectButton.setAttribute('aria-pressed', 'false');
+      }
+    };
+    const inspectPages = () => {
+      inside = !inside;
+      turnTarget = inside ? -Math.PI / 2 : 0;
+      inspectButton.innerHTML = inside ? 'Back to first page <span aria-hidden="true">↶</span>' : 'View inside <span aria-hidden="true">↗</span>';
+      inspectButton.setAttribute('aria-pressed', String(inside));
+    };
+    resetButton?.addEventListener('click', resetView);
+    inspectButton?.addEventListener('click', inspectPages);
+
+    let width = 0;
+    let height = 0;
+    let active = true;
+    let raf = 0;
     const resize = () => {
       const rect = container.getBoundingClientRect();
-      width = rect.width; height = rect.height;
+      width = rect.width;
+      height = rect.height;
       if (!width || !height) return;
-      camera.aspect = width / height; camera.updateProjectionMatrix();
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
       renderer.setSize(width, height, false);
       renderer.render(scene, camera);
     };
-    const observer = new ResizeObserver(resize); observer.observe(container); resize();
-    document.addEventListener('visibilitychange', () => { active = !document.hidden; });
+    const observer = new ResizeObserver(resize);
+    observer.observe(container);
+    resize();
+    const onVisibility = () => { active = !document.hidden; };
+    document.addEventListener('visibilitychange', onVisibility);
     const clock = new THREE.Clock();
     const animate = () => {
       raf = requestAnimationFrame(animate);
       if (!active || !width || !height) return;
-      const t = clock.getElapsedTime();
-      root.position.y = Math.sin(t * .65) * .04;
-      book.rotation.y = -.32 + Math.sin(t * .18) * .028;
-      book.rotation.x = -.19 + Math.cos(t * .21) * .012;
-      nodeGroups.forEach(({ node, phase, base }) => {
-        node.position.y = base.y + Math.sin(t * .9 + phase) * .035;
-        node.scale.setScalar(1 + Math.max(0, Math.sin(t * 1.15 + phase)) * .08);
-      });
-      controls.update(); renderer.render(scene, camera);
+      const delta = clock.getDelta();
+      const t = clock.elapsedTime;
+      pagePivot.rotation.y = THREE.MathUtils.damp(pagePivot.rotation.y, turnTarget, 5, delta);
+      const pageTurned = Math.abs(pagePivot.rotation.y) > 1.48;
+      underPage.visible = pageTurned;
+      pagePivot.visible = !pageTurned;
+      root.position.y = .4 + Math.sin(t * .55) * .018;
+      controls.update();
+      renderer.render(scene, camera);
     };
     animate();
-    return () => { cancelAnimationFrame(raf); observer.disconnect(); controls.dispose(); resetButton?.removeEventListener('click', resetView); renderer.dispose(); scene.clear(); };
+    return () => {
+      cancelAnimationFrame(raf);
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', onVisibility);
+      controls.dispose();
+      resetButton?.removeEventListener('click', resetView);
+      inspectButton?.removeEventListener('click', inspectPages);
+      renderer.dispose();
+      scene.traverse(object => {
+        if (object.geometry) object.geometry.dispose();
+        if (object.material) {
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          materials.forEach(material => {
+            material.map?.dispose();
+            material.dispose();
+          });
+        }
+      });
+      scene.clear();
+    };
   } catch (error) {
-    console.warn('PaperTrail 3D scene unavailable; showing the CSS illustration.', error);
+    console.warn('PaperTrail 3D scene unavailable; showing the CSS paper illustration.', error);
     return () => {};
   }
 }

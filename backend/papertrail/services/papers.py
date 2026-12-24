@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import hashlib
+import csv
+import io
 import os
 import re
 import uuid
@@ -25,21 +27,55 @@ def _guess_title(text: str, filename: str) -> str:
     return Path(filename).stem.replace("_", " ").replace("-", " ").title()
 
 
-def index_pdf(filename: str, content: bytes) -> dict:
-    if not content.startswith(b"%PDF"):
-        raise ValueError("The uploaded file is not a readable PDF.")
+SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".pptx", ".txt", ".md", ".csv"}
+
+
+def _extract_pages(filename: str, content: bytes) -> list[tuple[int, str, str]]:
+    """Return (page/slide number, section hint, text) records for supported files."""
+    suffix = Path(filename).suffix.lower()
+    if suffix not in SUPPORTED_EXTENSIONS:
+        raise ValueError("Use a PDF, DOCX, PPTX, TXT, Markdown, or CSV file.")
+    if suffix == ".pdf":
+        if not content.startswith(b"%PDF"):
+            raise ValueError("The uploaded file is not a readable PDF.")
+        with fitz.open(stream=content, filetype="pdf") as pdf:
+            return [(number, "", page.get_text("text") or "") for number, page in enumerate(pdf, start=1)]
+    if suffix == ".docx":
+        from docx import Document as WordDocument
+        document = WordDocument(io.BytesIO(content))
+        blocks = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
+        for table in document.tables:
+            blocks.extend(" | ".join(cell.text.strip() for cell in row.cells) for row in table.rows)
+        return [(1, "", "\n".join(blocks))]
+    if suffix == ".pptx":
+        from pptx import Presentation
+        presentation = Presentation(io.BytesIO(content))
+        pages = []
+        for number, slide in enumerate(presentation.slides, start=1):
+            title = slide.shapes.title.text.strip() if slide.shapes.title and slide.shapes.title.text else ""
+            text = "\n".join(shape.text for shape in slide.shapes if getattr(shape, "has_text_frame", False) and shape.text.strip())
+            pages.append((number, f"Slide {number}: {title}" if title else f"Slide {number}", text))
+        return pages
+    decoded = content.decode("utf-8-sig", errors="replace")
+    if suffix == ".csv":
+        rows = csv.reader(io.StringIO(decoded))
+        decoded = "\n".join(" | ".join(cell.strip() for cell in row) for row in rows)
+    return [(1, "", decoded)]
+
+
+def index_document(filename: str, content: bytes) -> dict:
+    suffix = Path(filename).suffix.lower()
     paper_id = hashlib.sha256(content).hexdigest()[:24]
-    with fitz.open(stream=content, filetype="pdf") as pdf:
-        pages = [page.get_text("text") or "" for page in pdf]
-    full_text = "\n".join(pages)
+    pages = _extract_pages(filename, content)
+    full_text = "\n".join(text for _, _, text in pages)
     title = _guess_title(full_text, filename)
     splitter = RecursiveCharacterTextSplitter(chunk_size=1150, chunk_overlap=180, add_start_index=True)
     documents: list[Document] = []
-    for page_number, page_text in enumerate(pages, start=1):
+    for page_number, section_hint, page_text in pages:
         text = page_text.strip()
         if not text:
             continue
-        section = "Paper text"
+        section = section_hint or "Paper text"
         for line in text.splitlines():
             clean = re.sub(r"\s+", " ", line).strip()
             if len(clean) < 90 and re.match(r"^(\d+(\.\d+)*\s+)?[A-Z][^.!?]{2,80}$", clean):
@@ -53,18 +89,24 @@ def index_pdf(filename: str, content: bytes) -> dict:
                 "section": section, "page": page_number, "chunk_id": point_id,
             }))
     if not documents:
-        raise ValueError("No selectable text was found in this PDF. OCR it first, then upload the searchable PDF.")
+        if suffix == ".pdf":
+            raise ValueError("No selectable text was found in this PDF. OCR it first, then upload the searchable PDF.")
+        raise ValueError("No extractable text was found in this file.")
 
     pdf_dir = settings.data_dir / "papers"
     pdf_dir.mkdir(parents=True, exist_ok=True)
     if os.name == "posix":
         pdf_dir.chmod(0o700)
-    pdf_path = pdf_dir / f"{paper_id}.pdf"
-    pdf_path.write_bytes(content)
+    source_path = pdf_dir / f"{paper_id}{suffix}"
+    for previous_source in pdf_dir.glob(f"{paper_id}.*"):
+        if previous_source != source_path:
+            previous_source.unlink(missing_ok=True)
+    source_path.write_bytes(content)
     if os.name == "posix":
-        pdf_path.chmod(0o600)
+        source_path.chmod(0o600)
     for doc in documents:
-        doc.metadata["source_url"] = f"/api/papers/{paper_id}/source#page={doc.metadata['page']}"
+        fragment = f"#page={doc.metadata['page']}" if suffix == ".pdf" else ""
+        doc.metadata["source_url"] = f"/api/papers/{paper_id}/source{fragment}"
 
     with connect() as con:
         existing = con.execute("SELECT id FROM papers WHERE id=?", (paper_id,)).fetchone()
@@ -72,7 +114,7 @@ def index_pdf(filename: str, content: bytes) -> dict:
             con.execute("DELETE FROM chunk_search WHERE paper_id=?", (paper_id,))
             con.execute("DELETE FROM papers WHERE id=?", (paper_id,))
         con.execute("INSERT INTO papers VALUES(?,?,?,?,?,?)", (
-            paper_id, title, filename, len(pages), len(documents), datetime.now(timezone.utc).isoformat()
+            paper_id, title, Path(filename).name, len(pages), len(documents), datetime.now(timezone.utc).isoformat()
         ))
         con.executemany("INSERT INTO chunks(id,paper_id,section,page,body,source_url) VALUES(?,?,?,?,?,?)", [
             (doc.metadata["chunk_id"], paper_id, doc.metadata["section"], doc.metadata["page"], doc.page_content, doc.metadata["source_url"])
@@ -83,7 +125,12 @@ def index_pdf(filename: str, content: bytes) -> dict:
             for doc in documents
         ])
     vector_store().add_documents(documents, ids=[doc.metadata["chunk_id"] for doc in documents])
-    return {"id": paper_id, "title": title, "filename": filename, "page_count": len(pages), "chunk_count": len(documents)}
+    return {"id": paper_id, "title": title, "filename": Path(filename).name, "page_count": len(pages), "chunk_count": len(documents)}
+
+
+def index_pdf(filename: str, content: bytes) -> dict:
+    """Compatibility alias; indexing supports all listed document formats."""
+    return index_document(filename, content)
 
 
 def delete_paper(paper_id: str) -> bool:
@@ -96,7 +143,8 @@ def delete_paper(paper_id: str) -> bool:
         con.execute("DELETE FROM papers WHERE id=?", (paper_id,))
     if ids:
         vector_store().client.delete(settings.qdrant_collection, points_selector=models.PointIdsList(points=ids))
-    (settings.data_dir / "papers" / f"{paper_id}.pdf").unlink(missing_ok=True)
+    for source_path in (settings.data_dir / "papers").glob(f"{paper_id}.*"):
+        source_path.unlink(missing_ok=True)
     return True
 
 
