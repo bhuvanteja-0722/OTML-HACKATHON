@@ -70,9 +70,19 @@
         </div>
         <aside class="route-rail" aria-label="Research tools">
           <div class="rail-head"><span class="eyebrow">Available routes</span><span class="tiny-status">3 TOOLS</span></div>
-          <article class="route-item"><span class="route-number">01</span><div><h3>Search local index</h3><p>Semantic search across your uploaded PDFs.</p></div></article>
+          <article class="route-item"><span class="route-number">01</span><div><h3>Hybrid local search</h3><p>Dense vector meaning and exact technical terms, fused into one ranked result.</p></div></article>
           <article class="route-item"><span class="route-number">02</span><div><h3>Read a section</h3><p>Pull the named part of a paper with page context.</p></div></article>
           <article class="route-item"><span class="route-number">03</span><div><h3>Search arXiv</h3><p>Find new work beyond the current collection.</p></div></article>
+          <div class="rag-pipeline" aria-label="Retrieval augmented generation pipeline">
+            <div class="pipeline-head"><span>RAG PIPELINE</span><span class="pipeline-live"><i></i> LOCAL</span></div>
+            <div class="pipeline-node"><span>01</span><b>Question intent</b><small>Agent route planning</small></div>
+            <div class="pipeline-connector"><i></i><i></i><i></i></div>
+            <div class="pipeline-node pipeline-dual"><span>02</span><b>Hybrid retrieval</b><small>Vector meaning + exact terms</small></div>
+            <div class="pipeline-connector"><i></i><i></i><i></i></div>
+            <div class="pipeline-node"><span>03</span><b>Rank fusion</b><small>Reciprocal rank · page metadata</small></div>
+            <div class="pipeline-connector"><i></i><i></i><i></i></div>
+            <div class="pipeline-node"><span>04</span><b>Cited synthesis</b><small>Evidence linked to each claim</small></div>
+          </div>
           <div class="guardrail-note"><span class="guardrail-icon">⌁</span><p>One rewrite for weak retrieval. Five tool calls per question. Source evidence stays visible.</p></div>
         </aside>
       </div>

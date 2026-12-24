@@ -38,8 +38,16 @@ def initialize() -> None:
             prompt_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL
         );
+        CREATE VIRTUAL TABLE IF NOT EXISTS chunk_search USING fts5(
+            chunk_id UNINDEXED, paper_id UNINDEXED, title, section, body,
+            tokenize='unicode61 remove_diacritics 2'
+        );
         CREATE INDEX IF NOT EXISTS chunks_paper_page ON chunks(paper_id, page);
         CREATE INDEX IF NOT EXISTS runs_created ON runs(created_at DESC);
+        INSERT INTO chunk_search(chunk_id, paper_id, title, section, body)
+        SELECT c.id, c.paper_id, p.title, c.section, c.body
+        FROM chunks c JOIN papers p ON p.id=c.paper_id
+        WHERE NOT EXISTS (SELECT 1 FROM chunk_search f WHERE f.chunk_id=c.id);
         """)
 
 

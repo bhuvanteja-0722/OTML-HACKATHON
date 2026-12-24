@@ -5,9 +5,10 @@
 ## What it does
 
 - Indexes selectable-text PDFs into a local Qdrant collection and SQLite metadata store.
+- Fuses dense semantic retrieval and SQLite FTS5 keyword retrieval with reciprocal rank fusion, so conceptual matches and exact technical terms both surface.
 - Routes a question to semantic corpus search, a named paper section, or arXiv search.
 - Allows one query rewrite after weak local retrieval and caps tool calls at five.
-- Produces evidence-linked answers with page/section citations when Gemini is configured.
+- Produces evidence-linked answers with page/section citations and visible vector, lexical, and fused retrieval signals when Gemini is configured.
 - Records each run's retrieval route, sources, latency, and reported model token counts.
 - Compares a one-pass retrieval baseline with the agent on an imported CSV question set (up to 30 questions).
 - Includes an original interactive Three.js research-paper stack and citation graph.

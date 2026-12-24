@@ -57,6 +57,7 @@ def health() -> dict[str, Any]:
         detail = str(exc)
     return {"ok": True, "name": "PaperTrail", "model": settings.google_model, "embedding_model": settings.embedding_model,
             "google_key_configured": key_configured, "retrieval_stack_ready": ready, "stack": stack,
+            "retrieval_mode": "hybrid_dense_fts5_rrf", "reranking": "reciprocal_rank_fusion",
             "agent_tool_limit": settings.max_agent_tool_calls, "missing_dependency": None if ready else detail}
 
 

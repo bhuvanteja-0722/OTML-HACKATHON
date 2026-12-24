@@ -57,7 +57,9 @@ function renderEvidence(sources = []) {
   return sources.map((source, index) => {
     const meta = [source.section || 'Paper text', source.page ? `p. ${source.page}` : '', source.published || ''].filter(Boolean).join(' · ');
     const link = source.url ? `<a class="evidence-link" href="${escapeHTML(source.url)}" target="_blank" rel="noreferrer">Open arXiv source ↗</a>` : '';
-    return `<article class="evidence-card"><h4><span class="cite">[${index + 1}]</span> ${escapeHTML(source.title || 'Untitled paper')}</h4><p class="evidence-meta">${escapeHTML(meta)}</p><p class="evidence-text">${escapeHTML(source.text || '').slice(0, 850)}</p>${link}</article>`;
+    const signals = [source.dense_score != null ? `VECTOR ${Number(source.dense_score).toFixed(2)}` : '', source.keyword_score != null ? 'LEXICAL MATCH' : '', source.score != null ? `FUSED ${Number(source.score).toFixed(2)}` : ''].filter(Boolean);
+    const signalMarkup = signals.length ? `<div class="evidence-signals">${signals.map(signal => `<span>${escapeHTML(signal)}</span>`).join('')}</div>` : '';
+    return `<article class="evidence-card"><h4><span class="cite">[${index + 1}]</span> ${escapeHTML(source.title || 'Untitled paper')}</h4><p class="evidence-meta">${escapeHTML(meta)}</p>${signalMarkup}<p class="evidence-text">${escapeHTML(source.text || '').slice(0, 850)}</p>${link}</article>`;
   }).join('');
 }
 

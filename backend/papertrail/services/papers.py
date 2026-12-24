@@ -57,12 +57,17 @@ def index_pdf(filename: str, content: bytes) -> dict:
     with connect() as con:
         existing = con.execute("SELECT id FROM papers WHERE id=?", (paper_id,)).fetchone()
         if existing:
+            con.execute("DELETE FROM chunk_search WHERE paper_id=?", (paper_id,))
             con.execute("DELETE FROM papers WHERE id=?", (paper_id,))
         con.execute("INSERT INTO papers VALUES(?,?,?,?,?,?)", (
             paper_id, title, filename, len(pages), len(documents), datetime.now(timezone.utc).isoformat()
         ))
         con.executemany("INSERT INTO chunks VALUES(?,?,?,?,?)", [
             (doc.metadata["chunk_id"], paper_id, doc.metadata["section"], doc.metadata["page"], doc.page_content)
+            for doc in documents
+        ])
+        con.executemany("INSERT INTO chunk_search(chunk_id,paper_id,title,section,body) VALUES(?,?,?,?,?)", [
+            (doc.metadata["chunk_id"], paper_id, title, doc.metadata["section"], doc.page_content)
             for doc in documents
         ])
     vector_store().add_documents(documents, ids=[doc.metadata["chunk_id"] for doc in documents])
@@ -75,6 +80,7 @@ def delete_paper(paper_id: str) -> bool:
         if not row:
             return False
         ids = [x[0] for x in con.execute("SELECT id FROM chunks WHERE paper_id=?", (paper_id,)).fetchall()]
+        con.execute("DELETE FROM chunk_search WHERE paper_id=?", (paper_id,))
         con.execute("DELETE FROM papers WHERE id=?", (paper_id,))
     if ids:
         vector_store().client.delete(settings.qdrant_collection, points_selector=models.PointIdsList(points=ids))
@@ -82,22 +88,54 @@ def delete_paper(paper_id: str) -> bool:
 
 
 def search_index(query: str, limit: int = 6, paper_id: str | None = None) -> list[dict]:
+    """Fuse semantic and full-text retrieval with reciprocal rank fusion."""
     store = vector_store()
     filters = None
     if paper_id:
         # Qdrant's LangChain filter syntax uses payload metadata.
         filters = {"paper_id": paper_id}
-    results = store.similarity_search_with_relevance_scores(query, k=limit, filter=filters)
-    return [{
-        "paper_id": doc.metadata.get("paper_id", ""),
-        "title": doc.metadata.get("paper_title", doc.metadata.get("title", "Untitled paper")),
-        "filename": doc.metadata.get("filename", ""),
-        "section": doc.metadata.get("section", "Paper text"),
-        "page": doc.metadata.get("page", 1),
-        "text": doc.page_content,
-        "score": float(score),
-        "url": doc.metadata.get("url", ""),
-    } for doc, score in results]
+    dense = store.similarity_search_with_relevance_scores(query, k=max(limit * 2, 8), filter=filters)
+    tokens = list(dict.fromkeys(re.findall(r"[\w-]{2,}", query.lower())))[:16]
+    keyword_rows = []
+    if tokens:
+        match_query = " OR ".join('"' + token.replace('"', '""') + '"' for token in tokens)
+        with connect() as con:
+            sql = """SELECT f.chunk_id, f.paper_id, f.title, f.section, f.body, c.page, p.filename
+                     FROM chunk_search f JOIN chunks c ON c.id=f.chunk_id
+                     JOIN papers p ON p.id=f.paper_id WHERE chunk_search MATCH ?"""
+            params: list[str | int] = [match_query]
+            if paper_id:
+                sql += " AND f.paper_id=?"
+                params.append(paper_id)
+            sql += " ORDER BY bm25(chunk_search) LIMIT ?"
+            params.append(max(limit * 2, 8))
+            keyword_rows = [dict(row) for row in con.execute(sql, params).fetchall()]
+
+    fused: dict[str, dict] = {}
+    for rank, (doc, similarity) in enumerate(dense, start=1):
+        chunk_id = doc.metadata.get("chunk_id", "")
+        if not chunk_id:
+            continue
+        fused[chunk_id] = {
+            "paper_id": doc.metadata.get("paper_id", ""),
+            "title": doc.metadata.get("paper_title", doc.metadata.get("title", "Untitled paper")),
+            "filename": doc.metadata.get("filename", ""), "section": doc.metadata.get("section", "Paper text"),
+            "page": doc.metadata.get("page", 1), "text": doc.page_content,
+            "dense_score": float(similarity), "keyword_score": None,
+            "_rrf": 1 / (60 + rank), "url": doc.metadata.get("url", ""),
+        }
+    for rank, row in enumerate(keyword_rows, start=1):
+        entry = fused.setdefault(row["chunk_id"], {
+            "paper_id": row["paper_id"], "title": row["title"], "filename": row["filename"],
+            "section": row["section"], "page": row["page"], "text": row["body"],
+            "dense_score": None, "keyword_score": None, "_rrf": 0.0, "url": "",
+        })
+        entry["keyword_score"] = 1 / rank
+        entry["_rrf"] += 1 / (60 + rank)
+    output = sorted(fused.values(), key=lambda item: item["_rrf"], reverse=True)[:limit]
+    for item in output:
+        item["score"] = round(min(1.0, item.pop("_rrf") * 30), 4)
+    return output
 
 
 def read_section(paper_id: str, section: str) -> list[dict]:
