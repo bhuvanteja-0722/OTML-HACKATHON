@@ -30,7 +30,7 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Add your Gemini key to `backend/.env` as `GOOGLE_API_KEY=...`. Keep that file private. The key is read by the backend and is never sent to browser code. Without a key, local PDF indexing and retrieval remain available, while Gemini answer synthesis is disabled.
+Add your Gemini key to `backend/.env` as `GOOGLE_API_KEY=...`. Keep that file private; it is ignored by Git and should only be readable by your user (`chmod 600 backend/.env`). The key is read by the backend and is never sent to browser code or returned by the API. Without a key, local PDF indexing and retrieval remain available, while Gemini routing and synthesis are disabled.
 
 Start the app from the `backend` directory with the virtual environment active:
 
@@ -51,6 +51,9 @@ Settings can be placed in `backend/.env` or supplied as environment variables:
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `GOOGLE_API_KEY` | empty | Gemini routing, rewriting, and synthesis |
+| `LYZR_API_KEY` | empty | Optional Lyzr answer synthesis key |
+| `LYZR_AGENT_ID` | empty | Deployed Lyzr agent ID; required together with `LYZR_API_KEY` |
+| `LYZR_USER_ID` | `papertrail-local` | Lyzr user/session identity |
 | `GOOGLE_MODEL` | `gemini-3.1-flash-lite` | Gemini model name |
 | `EMBEDDING_MODEL` | `sentence-transformers/all-mpnet-base-v2` | Local sentence embeddings |
 | `PAPERTRAIL_DATA_DIR` | `../data` from `backend/` | SQLite and local Qdrant storage |
@@ -74,6 +77,8 @@ data/               Local-only corpus and run database
 
 - PDF extraction currently uses selectable text; it does not run OCR.
 - Uploaded original PDFs and the extracted index are stored locally under `data/`; they are not included in Git.
+- Keep provider keys in `backend/.env` or environment variables. Never commit `.env` files or place keys in frontend code. The health endpoint reports only whether each provider is configured.
+- On macOS/Linux, PaperTrail restricts local data directories to owner access and database/PDF files to owner read/write access. If a key was ever committed or shared, revoke it with its provider and create a replacement.
 - arXiv search requires network access from the backend.
 - Evaluation runs call both answer paths for each question and can take time, especially during the initial embedding-model download.
 - Opik is included in the dependency set to match the notebook's tooling, while the current UI trace is stored locally in SQLite.

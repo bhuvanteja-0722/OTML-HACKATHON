@@ -47,7 +47,7 @@ def home() -> FileResponse:
 
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    key_configured = bool(settings.google_api_key)
+    key_configured = bool(settings.google_api_key.get_secret_value())
     try:
         from .services.vectors import embeddings, vector_store
         stack = {"langgraph": True, "qdrant": True, "huggingface_embeddings": True}

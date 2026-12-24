@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 import uuid
 from datetime import datetime, timezone
@@ -56,8 +57,12 @@ def index_pdf(filename: str, content: bytes) -> dict:
 
     pdf_dir = settings.data_dir / "papers"
     pdf_dir.mkdir(parents=True, exist_ok=True)
+    if os.name == "posix":
+        pdf_dir.chmod(0o700)
     pdf_path = pdf_dir / f"{paper_id}.pdf"
     pdf_path.write_bytes(content)
+    if os.name == "posix":
+        pdf_path.chmod(0o600)
     for doc in documents:
         doc.metadata["source_url"] = f"/api/papers/{paper_id}/source#page={doc.metadata['page']}"
 

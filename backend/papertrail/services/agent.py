@@ -41,11 +41,12 @@ class ResearchState(TypedDict, total=False):
 
 
 def get_llm():
-    if not settings.google_api_key:
+    api_key = settings.google_api_key.get_secret_value()
+    if not api_key:
         return None
     return init_chat_model(
         f"google_genai:{settings.google_model}",
-        api_key=settings.google_api_key,
+        api_key=api_key,
         temperature=0.15,
     )
 
@@ -83,7 +84,7 @@ def _lyzr_synthesize(question: str, evidence: str, requirements: list[dict[str, 
     request = Request(
         "https://agent-prod.studio.lyzr.ai/v3/inference/chat/",
         data=json.dumps(payload).encode(),
-        headers={"Content-Type": "application/json", "x-api-key": settings.lyzr_api_key},
+        headers={"Content-Type": "application/json", "x-api-key": settings.lyzr_api_key.get_secret_value()},
         method="POST",
     )
     with urlopen(request, timeout=60) as response:

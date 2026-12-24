@@ -1,13 +1,15 @@
 from pathlib import Path
+import os
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=(".env", "../.env"), env_file_encoding="utf-8", extra="ignore")
 
-    google_api_key: str = ""
-    lyzr_api_key: str = ""
+    google_api_key: SecretStr = SecretStr("")
+    lyzr_api_key: SecretStr = SecretStr("")
     lyzr_agent_id: str = ""
     lyzr_user_id: str = "papertrail-local"
     google_model: str = "gemini-3.1-flash-lite"
@@ -18,12 +20,14 @@ class Settings(BaseSettings):
 
     @property
     def lyzr_configured(self) -> bool:
-        return bool(self.lyzr_api_key and self.lyzr_agent_id)
+        return bool(self.lyzr_api_key.get_secret_value() and self.lyzr_agent_id)
 
     @property
     def data_dir(self) -> Path:
         path = self.papertrail_data_dir.expanduser().resolve()
         path.mkdir(parents=True, exist_ok=True)
+        if os.name == "posix":
+            path.chmod(0o700)
         return path
 
     @property
@@ -34,6 +38,8 @@ class Settings(BaseSettings):
     def qdrant_path(self) -> Path:
         path = self.data_dir / "qdrant"
         path.mkdir(parents=True, exist_ok=True)
+        if os.name == "posix":
+            path.chmod(0o700)
         return path
 
 

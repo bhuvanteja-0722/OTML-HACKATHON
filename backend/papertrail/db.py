@@ -1,4 +1,5 @@
 import sqlite3
+import os
 from contextlib import contextmanager
 from typing import Iterator
 
@@ -8,6 +9,8 @@ from .config import settings
 @contextmanager
 def connect() -> Iterator[sqlite3.Connection]:
     connection = sqlite3.connect(settings.sqlite_path)
+    if os.name == "posix":
+        os.chmod(settings.sqlite_path, 0o600)
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     try:
