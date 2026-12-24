@@ -174,7 +174,10 @@ def search_index(query: str, limit: int = 6, paper_id: str | None = None) -> lis
         entry["_rrf"] += 1 / (60 + rank)
     output = sorted(fused.values(), key=lambda row: row["_rrf"], reverse=True)[:limit]
     for row in output:
-        row["score"] = round(min(1.0, row.pop("_rrf") * 30), 4)
+        # Keep the raw fused score available for audits while retaining the
+        # normalized score used by the agent's weak-evidence threshold.
+        row["rrf_score"] = round(row.pop("_rrf"), 6)
+        row["score"] = round(min(1.0, row["rrf_score"] * 30), 4)
         row["url"] = ""
     return output
 

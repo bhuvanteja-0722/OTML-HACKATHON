@@ -6,6 +6,7 @@
 
 - Indexes PDFs, DOCX, PPTX, TXT, Markdown, and CSV files into local Qdrant collections for vectors, paper metadata, full-text payloads, and run history.
 - Fuses dense semantic retrieval and Qdrant full-text payload matching with reciprocal rank fusion, so conceptual matches and exact technical terms both surface.
+- Uses hybrid RRF for retrieval; the supplied benchmark found that cross-encoder reranking reduced multi-paper recall. Retrieved evidence exposes both the normalized score and raw `rrf_score` for inspection.
 - Routes a question to semantic corpus search, a named paper section, or arXiv search.
 - Allows one query rewrite after weak local retrieval and caps tool calls at five.
 - Produces evidence-linked answers with page/section citations and visible vector, lexical, and fused retrieval signals when Gemini is configured.
@@ -44,6 +45,8 @@ Then open <http://127.0.0.1:8000>. The first document indexing request downloads
 ## Evaluation CSV
 
 Import a CSV with a `question` column. Optional columns are `category` and `expected_answer`. The app can generate a 30-question starter set (10 facts, 10 comparisons, 10 new-literature questions) using the titles in the current corpus. Fill `expected_answer` values before running when you want to hand-score answers. The UI exports the run responses and lets you mark whether each answer meets your criteria; it does not claim automatic correctness scoring.
+
+See [the retrieval algorithm selection](evaluations/retrieval-algorithm-selection.md) for the measured RRF vs. reranking comparison and evaluation limits.
 
 ## Configuration
 
