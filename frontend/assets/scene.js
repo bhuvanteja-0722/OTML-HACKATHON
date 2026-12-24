@@ -9,9 +9,9 @@ function makeResearchTexture(page = 0) {
   ctx.fillStyle = '#f2f0e5';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  const ink = '#203326';
-  const muted = '#5c7057';
-  const rule = '#aab89a';
+  const ink = '#26394d';
+  const muted = '#68798a';
+  const rule = '#c0a58b';
   ctx.fillStyle = muted;
   ctx.font = '600 21px monospace';
   ctx.fillText('PAPERTRAIL  /  RESEARCH SYSTEMS', 80, 84);
