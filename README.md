@@ -92,3 +92,31 @@ No external dataset is required to use PaperTrail. Your research documents are t
 ## Lyzr Studio
 
 PaperTrail uses Gemini for route planning and query rewriting. When both `LYZR_API_KEY` and `LYZR_AGENT_ID` are set, the retrieved question and passages are sent to the deployed Lyzr agent for answer synthesis. Without both values, PaperTrail uses Gemini synthesis. `LYZR_USER_ID` defaults to `papertrail-local` and can be changed for your Studio configuration. Keep all provider keys in the untracked `backend/.env` file.
+
+## Included test corpus
+
+The project includes a safe, fictional test corpus in `sample-documents/test-data/`:
+
+| Fixture | Format | Subject / expected behavior |
+| --- | --- | --- |
+| `valid/synthetic-retrieval-benchmark.docx` | DOCX | Retrieval metrics; expected hybrid Recall@5 **0.84** and unsupported-claim rate **4%** |
+| `valid/synthetic-rain-garden-study.pdf` | PDF | Urban ecology; runoff reduction **31%** and sedge infiltration **42 mm/hour** |
+| `valid/synthetic-exoplanet-survey.pptx` | PPTX | Astronomy; Kappa-7 period **11.2 days**, Blue Finch photometer |
+| `invalid/broken-word-document.docx` | DOCX | Invalid Office archive; should return HTTP 422 |
+| `invalid/broken-research-paper.pdf` | PDF | Invalid PDF structure; should return HTTP 422 |
+| `invalid/unsupported-format.bin` | BIN | Unsupported extension; should return HTTP 415 |
+
+These documents are synthetic and are not scientific evidence. Upload the three valid fixtures through **Paper library**, then ask one question per subject and check every returned citation against its expected value. The questions should stay within the relevant topic; asking for a value from a different subject should produce a clear evidence gap. Upload each invalid fixture through the same interface and confirm the stated error. The API also rejects uploads over 35 MB with HTTP 413.
+
+## Privacy, contact, and error routes
+
+- `/privacy` explains local storage, provider passage sharing, browser-local notebook state, and the current no-login access model.
+- `/contact` links to the project’s GitHub Issues page.
+- Browser requests receive designed pages for 404, 502, 503, 504, and 505 statuses. API paths keep JSON errors so the frontend can display them.
+- Responses include `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and a restrictive `Permissions-Policy`.
+
+## Capacity and responsive checks
+
+PaperTrail currently has no accounts, session authentication, or per-user corpus separation. It is a single-host local development app, so there is no meaningful “number of people logged in” capacity figure yet. A concurrency check of health/static requests measures only lightweight HTTP serving; it does not predict concurrent Gemini/Lyzr request capacity, which depends on provider quotas, network latency, CPU, memory, and deployment workers. Do not expose this local server to the public internet as a multi-user service without authentication, request limits, and isolated data access.
+
+The layout includes phone (≤760 px), narrow-phone (≤400 px), and tablet/desktop breakpoints. The responsive review was run at 390 px phone, 768 px tablet, 1366 px laptop, and 1920 px desktop widths. See [VERIFICATION.md](VERIFICATION.md) for measured results and pipeline checks.

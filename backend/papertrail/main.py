@@ -5,10 +5,11 @@ from pathlib import Path
 import re
 from typing import Any
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .config import settings
 from .db import connect, initialize, list_papers, recent_runs
@@ -20,6 +21,27 @@ FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 app = FastAPI(title="PaperTrail", version="0.1.0", description="Agentic research-paper assistant")
 app.mount("/assets", StaticFiles(directory=FRONTEND / "assets"), name="assets")
 MAX_UPLOAD_BYTES = 35 * 1024 * 1024
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    return response
+
+
+@app.exception_handler(StarletteHTTPException)
+async def http_error_page(request: Request, exc: StarletteHTTPException):
+    if request.url.path.startswith("/api/") or "application/json" in request.headers.get("accept", ""):
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=exc.headers)
+    status = exc.status_code if exc.status_code in {404, 502, 503, 504, 505} else 503 if exc.status_code >= 500 else 404
+    page = FRONTEND / "errors" / f"{status}.html"
+    if not page.is_file():
+        return HTMLResponse("<h1>Service unavailable</h1><a href='/'>Return to PaperTrail</a>", status_code=status)
+    return HTMLResponse(page.read_text(encoding="utf-8"), status_code=status)
 
 
 @app.on_event("startup")
@@ -44,6 +66,16 @@ class EvaluationRequest(BaseModel):
 @app.get("/")
 def home() -> FileResponse:
     return FileResponse(FRONTEND / "index.html")
+
+
+@app.get("/privacy")
+def privacy() -> FileResponse:
+    return FileResponse(FRONTEND / "privacy.html")
+
+
+@app.get("/contact")
+def contact() -> FileResponse:
+    return FileResponse(FRONTEND / "contact.html")
 
 
 @app.get("/api/health")

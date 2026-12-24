@@ -6,6 +6,7 @@ import io
 import os
 import re
 import uuid
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -28,6 +29,24 @@ def _guess_title(text: str, filename: str) -> str:
 
 
 SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".pptx", ".txt", ".md", ".csv"}
+MAX_ARCHIVE_MEMBERS = 2000
+MAX_ARCHIVE_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
+
+
+def _validate_office_archive(content: bytes) -> None:
+    """Reject malformed or oversized Office ZIP containers before parsing XML."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            members = archive.infolist()
+            total_size = sum(member.file_size for member in members)
+            if len(members) > MAX_ARCHIVE_MEMBERS or total_size > MAX_ARCHIVE_UNCOMPRESSED_BYTES:
+                raise ValueError("This Office document expands beyond the safe indexing limits.")
+            if any(member.file_size > 0 and member.compress_size == 0 for member in members):
+                raise ValueError("This Office document has an invalid compressed entry.")
+            if any(member.file_size / max(member.compress_size, 1) > 1000 for member in members):
+                raise ValueError("This Office document has an unsafe compression ratio.")
+    except zipfile.BadZipFile as exc:
+        raise ValueError("The uploaded Office document is damaged or invalid.") from exc
 
 
 def _extract_pages(filename: str, content: bytes) -> list[tuple[int, str, str]]:
@@ -38,18 +57,29 @@ def _extract_pages(filename: str, content: bytes) -> list[tuple[int, str, str]]:
     if suffix == ".pdf":
         if not content.startswith(b"%PDF"):
             raise ValueError("The uploaded file is not a readable PDF.")
-        with fitz.open(stream=content, filetype="pdf") as pdf:
-            return [(number, "", page.get_text("text") or "") for number, page in enumerate(pdf, start=1)]
+        try:
+            with fitz.open(stream=content, filetype="pdf") as pdf:
+                return [(number, "", page.get_text("text") or "") for number, page in enumerate(pdf, start=1)]
+        except Exception as exc:
+            raise ValueError("The uploaded PDF is damaged or invalid.") from exc
     if suffix == ".docx":
+        _validate_office_archive(content)
         from docx import Document as WordDocument
-        document = WordDocument(io.BytesIO(content))
+        try:
+            document = WordDocument(io.BytesIO(content))
+        except Exception as exc:
+            raise ValueError("The uploaded Word document is damaged or invalid.") from exc
         blocks = [paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()]
         for table in document.tables:
             blocks.extend(" | ".join(cell.text.strip() for cell in row.cells) for row in table.rows)
         return [(1, "", "\n".join(blocks))]
     if suffix == ".pptx":
+        _validate_office_archive(content)
         from pptx import Presentation
-        presentation = Presentation(io.BytesIO(content))
+        try:
+            presentation = Presentation(io.BytesIO(content))
+        except Exception as exc:
+            raise ValueError("The uploaded slide deck is damaged or invalid.") from exc
         pages = []
         for number, slide in enumerate(presentation.slides, start=1):
             title = slide.shapes.title.text.strip() if slide.shapes.title and slide.shapes.title.text else ""
