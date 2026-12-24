@@ -29,7 +29,8 @@ def initialize() -> None:
         );
         CREATE TABLE IF NOT EXISTS chunks (
             id TEXT PRIMARY KEY, paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
-            section TEXT NOT NULL, page INTEGER NOT NULL, body TEXT NOT NULL
+            section TEXT NOT NULL, page INTEGER NOT NULL, body TEXT NOT NULL,
+            source_url TEXT NOT NULL DEFAULT ''
         );
         CREATE TABLE IF NOT EXISTS runs (
             id TEXT PRIMARY KEY, question TEXT NOT NULL, answer TEXT NOT NULL,
@@ -49,6 +50,9 @@ def initialize() -> None:
         FROM chunks c JOIN papers p ON p.id=c.paper_id
         WHERE NOT EXISTS (SELECT 1 FROM chunk_search f WHERE f.chunk_id=c.id);
         """)
+        columns = {row["name"] for row in con.execute("PRAGMA table_info(chunks)")}
+        if "source_url" not in columns:
+            con.execute("ALTER TABLE chunks ADD COLUMN source_url TEXT NOT NULL DEFAULT ''")
 
 
 def list_papers() -> list[dict]:

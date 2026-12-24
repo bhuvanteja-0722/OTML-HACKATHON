@@ -56,10 +56,12 @@ function renderEvidence(sources = []) {
   if (!sources.length) return '<p class="evidence-text">No source passages were returned for this question.</p>';
   return sources.map((source, index) => {
     const meta = [source.section || 'Paper text', source.page ? `p. ${source.page}` : '', source.published || ''].filter(Boolean).join(' · ');
-    const link = source.url ? `<a class="evidence-link" href="${escapeHTML(source.url)}" target="_blank" rel="noreferrer">Open arXiv source ↗</a>` : '';
+    const sourceHref = source.source_url || source.url;
+    const link = sourceHref ? `<a class="evidence-link" href="${escapeHTML(sourceHref)}" target="_blank" rel="noreferrer">${source.source_url ? 'Open cited PDF page' : 'Open arXiv source'} ↗</a>` : '';
     const signals = [source.dense_score != null ? `VECTOR ${Number(source.dense_score).toFixed(2)}` : '', source.keyword_score != null ? 'LEXICAL MATCH' : '', source.score != null ? `FUSED ${Number(source.score).toFixed(2)}` : ''].filter(Boolean);
     const signalMarkup = signals.length ? `<div class="evidence-signals">${signals.map(signal => `<span>${escapeHTML(signal)}</span>`).join('')}</div>` : '';
-    return `<article class="evidence-card"><h4><span class="cite">[${index + 1}]</span> ${escapeHTML(source.title || 'Untitled paper')}</h4><p class="evidence-meta">${escapeHTML(meta)}</p>${signalMarkup}<p class="evidence-text">${escapeHTML(source.text || '').slice(0, 850)}</p>${link}</article>`;
+    const passage = [source.paper_id ? `<span class="passage-id" title="${escapeHTML(source.paper_id)}">PAPER ${escapeHTML(source.paper_id.slice(0, 8))}</span>` : '', source.chunk_id ? `<span class="passage-id" title="${escapeHTML(source.chunk_id)}">CHUNK ${escapeHTML(source.chunk_id.slice(0, 10))}</span>` : ''].join('');
+    return `<article class="evidence-card" id="evidence-${index + 1}"><h4><span class="cite">[${index + 1}]</span> ${escapeHTML(source.title || 'Untitled paper')}</h4><p class="evidence-meta">${escapeHTML(meta)}</p>${passage}${signalMarkup}<p class="evidence-text">${escapeHTML(source.text || '').slice(0, 850)}</p>${link}</article>`;
   }).join('');
 }
 
@@ -67,13 +69,20 @@ function renderTrace(trace = []) {
   return trace.map((step, index) => {
     const tokens = Number(step.prompt_tokens || 0) + Number(step.output_tokens || 0);
     const metrics = `${Number(step.result_count || 0)} result${Number(step.result_count || 0) === 1 ? '' : 's'}${step.latency_ms ? ` · ${Number(step.latency_ms)}ms` : ''}${tokens ? ` · ${tokens} tokens` : ''}`;
-    return `<div class="trace-row"><span class="trace-index">${String(index + 1).padStart(2, '0')}</span><div><div class="trace-name">${escapeHTML(step.tool || step.kind || 'agent step')}</div><div class="trace-query">${escapeHTML(step.query || '')} · ${metrics}</div></div></div>`;
+    return `<div class="trace-row"><span class="trace-index">${String(index + 1).padStart(2, '0')}</span><div><div class="trace-name">${escapeHTML(step.tool || step.kind || 'agent step')}</div>${step.reason ? `<div class="trace-reason">${escapeHTML(step.reason)}</div>` : ''}<div class="trace-query">${escapeHTML(step.query || '')} · ${metrics}</div></div></div>`;
   }).join('') || '<p class="evidence-text">No route steps were recorded.</p>';
 }
 
 function renderAnswer(result) {
   const answer = $('#answer-area');
-  answer.innerHTML = `<section class="result-block"><div class="result-header"><h3>Grounded answer</h3><span class="result-meta">${Number(result.tool_calls || 0)} retrieval calls · ${(Number(result.latency_ms || 0) / 1000).toFixed(1)} sec · ${Number(result.prompt_tokens || 0) + Number(result.output_tokens || 0)} tokens</span></div><div class="answer-copy">${escapeHTML(result.answer || 'No answer text returned.')}</div><div class="result-grid"><section class="evidence-stack"><div class="stack-title"><span>Source evidence</span><span>${(result.sources || []).length} SOURCES</span></div>${renderEvidence(result.sources || [])}</section><section class="trace-stack"><div class="stack-title"><span>Agent trace</span><span>MAX 5 CALLS</span></div>${renderTrace(result.trace || [])}</section></div></section>`;
+  const coverage = (result.evidence_coverage || []).map(item => {
+    const sourceIndex = (result.sources || []).findIndex(source => source.paper_id === item.paper_id);
+    const jump = item.covered && sourceIndex >= 0 ? `<a href="#evidence-${sourceIndex + 1}" aria-label="View ${escapeHTML(item.title)} evidence">↗</a>` : '';
+    return `<div class="coverage-item ${item.covered ? 'covered' : 'gap'}"><span>${item.covered ? '✓' : '!'}</span><div><b>${escapeHTML(item.title)}</b><small>${escapeHTML(item.section)} evidence · ${item.covered ? `${item.chunk_ids.length} passage${item.chunk_ids.length === 1 ? '' : 's'}` : 'not found'}</small></div>${jump}</div>`;
+  }).join('');
+  const coveragePanel = coverage ? `<section class="coverage-panel"><div class="coverage-head"><b>Evidence coverage</b><span>${(result.evidence_gaps || []).length ? `${result.evidence_gaps.length} GAP${result.evidence_gaps.length === 1 ? '' : 'S'}` : 'ALL REQUIREMENTS FOUND'}</span></div>${coverage}</section>` : '';
+  const provider = ({ lyzr: 'Gemini route → Lyzr synthesis', gemini: 'Gemini route + synthesis', gemini_fallback: 'Lyzr unavailable · Gemini fallback', evidence_only: 'Evidence only · model unavailable' })[result.synthesis_provider] || 'Grounded synthesis';
+  answer.innerHTML = `<section class="result-block"><div class="result-header"><h3>Grounded answer</h3><span class="result-meta">${escapeHTML(provider)} · ${Number(result.tool_calls || 0)} retrieval calls · ${(Number(result.latency_ms || 0) / 1000).toFixed(1)} sec</span></div>${coveragePanel}<div class="answer-copy">${escapeHTML(result.answer || 'No answer text returned.')}</div><div class="result-grid"><section class="evidence-stack"><div class="stack-title"><span>Source passages</span><span>${(result.sources || []).length} SOURCES</span></div>${renderEvidence(result.sources || [])}</section><section class="trace-stack"><div class="stack-title"><span>Agent trace</span><span>MAX 5 CALLS</span></div>${renderTrace(result.trace || [])}</section></div></section>`;
   answer.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'nearest' });
 }
 
@@ -103,9 +112,9 @@ async function checkHealth() {
     const health = await api('/api/health');
     const configured = health.google_key_configured;
     const stackReady = health.retrieval_stack_ready;
-    label.textContent = configured ? `Gemini · ${health.model}` : stackReady ? 'Local index ready · Gemini key missing' : 'Backend setup needed';
+    label.textContent = configured ? (health.lyzr_configured ? `Gemini + Lyzr · ${health.model}` : `Gemini ready · add Lyzr agent`) : stackReady ? 'Local index ready · Gemini key missing' : 'Backend setup needed';
     pill.classList.toggle('offline', !configured || !stackReady);
-    pill.title = stackReady ? (configured ? 'Gemini and local retrieval are configured.' : 'Local retrieval is ready. Configure GOOGLE_API_KEY in backend/.env for synthesis.') : `Install backend requirements. Missing dependency: ${health.missing_dependency || 'retrieval stack'}`;
+    pill.title = stackReady ? (configured ? (health.lyzr_configured ? 'Gemini routes queries; Lyzr synthesizes answers from retrieved evidence.' : 'Gemini is ready. Add LYZR_API_KEY and LYZR_AGENT_ID to backend/.env to enable Lyzr synthesis.') : 'Local retrieval is ready. Configure GOOGLE_API_KEY in backend/.env.') : `Install backend requirements. Missing dependency: ${health.missing_dependency || 'retrieval stack'}`;
   } catch {
     label.textContent = 'Backend offline · start PaperTrail';
     pill.classList.add('offline');

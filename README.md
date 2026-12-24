@@ -9,6 +9,8 @@
 - Routes a question to semantic corpus search, a named paper section, or arXiv search.
 - Allows one query rewrite after weak local retrieval and caps tool calls at five.
 - Produces evidence-linked answers with page/section citations and visible vector, lexical, and fused retrieval signals when Gemini is configured.
+- Builds per-paper evidence requirements for comparisons, searches again inside a paper when its evidence is missing, and reports any gap instead of asking the model to fill it.
+- Retains each passage's paper ID, chunk ID, section, page, and local PDF source URL; citations open the original PDF at the cited page.
 - Records each run's retrieval route, sources, latency, and reported model token counts.
 - Compares a one-pass retrieval baseline with the agent on an imported CSV question set (up to 30 questions).
 - Includes an original interactive Three.js research-paper stack and citation graph.
@@ -71,6 +73,15 @@ data/               Local-only corpus and run database
 ## Notes
 
 - PDF extraction currently uses selectable text; it does not run OCR.
+- Uploaded original PDFs and the extracted index are stored locally under `data/`; they are not included in Git.
 - arXiv search requires network access from the backend.
 - Evaluation runs call both answer paths for each question and can take time, especially during the initial embedding-model download.
 - Opik is included in the dependency set to match the notebook's tooling, while the current UI trace is stored locally in SQLite.
+
+## Data needed
+
+No external dataset is required to use PaperTrail. Your research PDFs are the RAG corpus. For the evaluation lab, a useful benchmark is 30 questions (facts, comparisons, and new literature) with manually checked expected answers. The app can draft the question template from your indexed titles.
+
+## Lyzr Studio
+
+PaperTrail uses Gemini for route planning and query rewriting. When both `LYZR_API_KEY` and `LYZR_AGENT_ID` are set, the retrieved question and passages are sent to the deployed Lyzr agent for answer synthesis. Without both values, PaperTrail uses Gemini synthesis. `LYZR_USER_ID` defaults to `papertrail-local` and can be changed for your Studio configuration. Keep all provider keys in the untracked `backend/.env` file.

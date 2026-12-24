@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import Any
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -57,6 +58,7 @@ def health() -> dict[str, Any]:
         detail = str(exc)
     return {"ok": True, "name": "PaperTrail", "model": settings.google_model, "embedding_model": settings.embedding_model,
             "google_key_configured": key_configured, "retrieval_stack_ready": ready, "stack": stack,
+            "lyzr_configured": settings.lyzr_configured,
             "retrieval_mode": "hybrid_dense_fts5_rrf", "reranking": "reciprocal_rank_fusion",
             "agent_tool_limit": settings.max_agent_tool_calls, "missing_dependency": None if ready else detail}
 
@@ -64,6 +66,16 @@ def health() -> dict[str, Any]:
 @app.get("/api/papers")
 def papers() -> list[dict[str, Any]]:
     return list_papers()
+
+
+@app.get("/api/papers/{paper_id}/source")
+def paper_source(paper_id: str) -> FileResponse:
+    if not re.fullmatch(r"[a-f0-9]{24}", paper_id):
+        raise HTTPException(status_code=404, detail="Paper source not found.")
+    path = settings.data_dir / "papers" / f"{paper_id}.pdf"
+    if not path.is_file():
+        raise HTTPException(status_code=404, detail="The original PDF is not stored for this paper. Re-upload it to open page citations.")
+    return FileResponse(path, media_type="application/pdf", filename=f"papertrail-{paper_id}.pdf", content_disposition_type="inline")
 
 
 @app.post("/api/papers")

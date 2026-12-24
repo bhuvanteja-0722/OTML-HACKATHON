@@ -54,6 +54,13 @@ def index_pdf(filename: str, content: bytes) -> dict:
     if not documents:
         raise ValueError("No selectable text was found in this PDF. OCR it first, then upload the searchable PDF.")
 
+    pdf_dir = settings.data_dir / "papers"
+    pdf_dir.mkdir(parents=True, exist_ok=True)
+    pdf_path = pdf_dir / f"{paper_id}.pdf"
+    pdf_path.write_bytes(content)
+    for doc in documents:
+        doc.metadata["source_url"] = f"/api/papers/{paper_id}/source#page={doc.metadata['page']}"
+
     with connect() as con:
         existing = con.execute("SELECT id FROM papers WHERE id=?", (paper_id,)).fetchone()
         if existing:
@@ -62,8 +69,8 @@ def index_pdf(filename: str, content: bytes) -> dict:
         con.execute("INSERT INTO papers VALUES(?,?,?,?,?,?)", (
             paper_id, title, filename, len(pages), len(documents), datetime.now(timezone.utc).isoformat()
         ))
-        con.executemany("INSERT INTO chunks VALUES(?,?,?,?,?)", [
-            (doc.metadata["chunk_id"], paper_id, doc.metadata["section"], doc.metadata["page"], doc.page_content)
+        con.executemany("INSERT INTO chunks(id,paper_id,section,page,body,source_url) VALUES(?,?,?,?,?,?)", [
+            (doc.metadata["chunk_id"], paper_id, doc.metadata["section"], doc.metadata["page"], doc.page_content, doc.metadata["source_url"])
             for doc in documents
         ])
         con.executemany("INSERT INTO chunk_search(chunk_id,paper_id,title,section,body) VALUES(?,?,?,?,?)", [
@@ -84,6 +91,7 @@ def delete_paper(paper_id: str) -> bool:
         con.execute("DELETE FROM papers WHERE id=?", (paper_id,))
     if ids:
         vector_store().client.delete(settings.qdrant_collection, points_selector=models.PointIdsList(points=ids))
+    (settings.data_dir / "papers" / f"{paper_id}.pdf").unlink(missing_ok=True)
     return True
 
 
@@ -100,7 +108,7 @@ def search_index(query: str, limit: int = 6, paper_id: str | None = None) -> lis
     if tokens:
         match_query = " OR ".join('"' + token.replace('"', '""') + '"' for token in tokens)
         with connect() as con:
-            sql = """SELECT f.chunk_id, f.paper_id, f.title, f.section, f.body, c.page, p.filename
+            sql = """SELECT f.chunk_id, f.paper_id, f.title, f.section, f.body, c.page, c.source_url, p.filename
                      FROM chunk_search f JOIN chunks c ON c.id=f.chunk_id
                      JOIN papers p ON p.id=f.paper_id WHERE chunk_search MATCH ?"""
             params: list[str | int] = [match_query]
@@ -121,6 +129,7 @@ def search_index(query: str, limit: int = 6, paper_id: str | None = None) -> lis
             "title": doc.metadata.get("paper_title", doc.metadata.get("title", "Untitled paper")),
             "filename": doc.metadata.get("filename", ""), "section": doc.metadata.get("section", "Paper text"),
             "page": doc.metadata.get("page", 1), "text": doc.page_content,
+            "chunk_id": chunk_id, "source_url": doc.metadata.get("source_url", ""),
             "dense_score": float(similarity), "keyword_score": None,
             "_rrf": 1 / (60 + rank), "url": doc.metadata.get("url", ""),
         }
@@ -128,6 +137,7 @@ def search_index(query: str, limit: int = 6, paper_id: str | None = None) -> lis
         entry = fused.setdefault(row["chunk_id"], {
             "paper_id": row["paper_id"], "title": row["title"], "filename": row["filename"],
             "section": row["section"], "page": row["page"], "text": row["body"],
+            "chunk_id": row["chunk_id"], "source_url": row["source_url"],
             "dense_score": None, "keyword_score": None, "_rrf": 0.0, "url": "",
         })
         entry["keyword_score"] = 1 / rank
@@ -143,5 +153,5 @@ def read_section(paper_id: str, section: str) -> list[dict]:
         paper = con.execute("SELECT title,filename FROM papers WHERE id=?", (paper_id,)).fetchone()
         if not paper:
             return []
-        rows = con.execute("SELECT section,page,body FROM chunks WHERE paper_id=? AND (lower(section) LIKE ? OR lower(body) LIKE ?) ORDER BY page LIMIT 8", (paper_id, f"%{section.lower()}%", f"%{section.lower()}%")).fetchall()
-    return [{"paper_id": paper_id, "title": paper["title"], "filename": paper["filename"], "section": row["section"], "page": row["page"], "text": row["body"], "score": 1.0, "url": ""} for row in rows]
+        rows = con.execute("SELECT id,section,page,body,source_url FROM chunks WHERE paper_id=? AND (lower(section) LIKE ? OR lower(body) LIKE ?) ORDER BY page LIMIT 8", (paper_id, f"%{section.lower()}%", f"%{section.lower()}%")).fetchall()
+    return [{"paper_id": paper_id, "title": paper["title"], "filename": paper["filename"], "chunk_id": row["id"], "source_url": row["source_url"], "section": row["section"], "page": row["page"], "text": row["body"], "score": 1.0, "url": ""} for row in rows]
