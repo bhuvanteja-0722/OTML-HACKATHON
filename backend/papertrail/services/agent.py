@@ -14,7 +14,7 @@ from langchain.chat_models import init_chat_model
 from langgraph.graph import END, START, StateGraph
 
 from ..config import settings
-from ..db import connect, list_papers
+from ..db import list_papers, save_run
 from .papers import read_section, search_index
 
 
@@ -380,12 +380,7 @@ def run_research(question: str) -> dict[str, Any]:
     result = build_graph().invoke(initial, config={"recursion_limit": 16})
     result["latency_ms"] = round((time.perf_counter() - initial["started"]) * 1000)
     result["created_at"] = datetime.now(timezone.utc).isoformat()
-    with connect() as con:
-        con.execute("INSERT INTO runs VALUES(?,?,?,?,?,?,?,?,?,?)", (
-            result["run_id"], result["question"], result.get("answer", ""), json.dumps(result.get("trace", []), ensure_ascii=False),
-            json.dumps(result.get("sources", []), ensure_ascii=False), result["latency_ms"], result.get("tool_calls", 0),
-            result.get("prompt_tokens", 0), result.get("output_tokens", 0), result["created_at"],
-        ))
+    save_run(result)
     return result
 
 

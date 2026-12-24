@@ -4,8 +4,8 @@
 
 ## What it does
 
-- Indexes PDFs, DOCX, PPTX, TXT, Markdown, and CSV files into a local Qdrant collection and SQLite metadata store.
-- Fuses dense semantic retrieval and SQLite FTS5 keyword retrieval with reciprocal rank fusion, so conceptual matches and exact technical terms both surface.
+- Indexes PDFs, DOCX, PPTX, TXT, Markdown, and CSV files into local Qdrant collections for vectors, paper metadata, full-text payloads, and run history.
+- Fuses dense semantic retrieval and Qdrant full-text payload matching with reciprocal rank fusion, so conceptual matches and exact technical terms both surface.
 - Routes a question to semantic corpus search, a named paper section, or arXiv search.
 - Allows one query rewrite after weak local retrieval and caps tool calls at five.
 - Produces evidence-linked answers with page/section citations and visible vector, lexical, and fused retrieval signals when Gemini is configured.
@@ -57,7 +57,7 @@ Settings can be placed in `backend/.env` or supplied as environment variables:
 | `LYZR_USER_ID` | `papertrail-local` | Lyzr user/session identity |
 | `GOOGLE_MODEL` | `gemini-3.1-flash-lite` | Gemini model name |
 | `EMBEDDING_MODEL` | `sentence-transformers/all-mpnet-base-v2` | Local sentence embeddings |
-| `PAPERTRAIL_DATA_DIR` | `../data` from `backend/` | SQLite and local Qdrant storage |
+| `PAPERTRAIL_DATA_DIR` | `../data` from `backend/` | Local Qdrant storage and uploaded source files |
 | `QDRANT_COLLECTION` | `papertrail_papers` | Local vector collection |
 | `MAX_AGENT_TOOL_CALLS` | `5` | Retrieval-call bound |
 
@@ -65,13 +65,13 @@ Settings can be placed in `backend/.env` or supplied as environment variables:
 
 ```text
 backend/
-  papertrail/       FastAPI API, agent graph, PDF index, local vector store
+  papertrail/       FastAPI API, agent graph, document index, local Qdrant store
   requirements.txt
   .env.example
 frontend/
   index.html        Responsive app shell
   assets/           Styles, interactions, and Three.js scene
-data/               Local-only corpus and run database
+data/               Local-only corpus and Qdrant database
 ```
 
 ## Notes
@@ -80,10 +80,14 @@ data/               Local-only corpus and run database
 - Uploaded original PDFs and the extracted index are stored locally under `data/`; they are not included in Git.
 - Keep provider keys in `backend/.env` or environment variables. Never commit `.env` files or place keys in frontend code. The health endpoint reports only whether each provider is configured.
 - Reading status and saved notebook entries are kept in the current browser's local storage. Export the notebook to Markdown for a portable backup; clearing browser storage removes these local-only items.
-- On macOS/Linux, PaperTrail restricts local data directories to owner access and database/source files to owner read/write access. If a key was ever committed or shared, revoke it with its provider and create a replacement.
+- On macOS/Linux, PaperTrail restricts local data directories to owner access and source files to owner read/write access. If a key was ever committed or shared, revoke it with its provider and create a replacement.
 - arXiv search requires network access from the backend.
 - Evaluation runs call both answer paths for each question and can take time, especially during the initial embedding-model download.
-- Opik is included in the dependency set to match the notebook's tooling, while the current UI trace is stored locally in SQLite.
+- Opik is included in the dependency set to match the notebook's tooling; the current UI trace and run history are stored in Qdrant.
+
+## Storage migration
+
+All active paper metadata, chunks, full-text retrieval payloads, embeddings, and run history are stored in local Qdrant. On first startup after this upgrade, PaperTrail imports any existing `data/papertrail.sqlite3` records into Qdrant once and marks the migration complete. The legacy SQLite file is read only during that import and is not used for normal app operations; keep it until you have confirmed the migrated library and run history.
 
 ## Data needed
 

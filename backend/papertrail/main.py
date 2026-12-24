@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .config import settings
-from .db import connect, initialize, list_papers, recent_runs
+from .db import get_paper, initialize, list_papers, recent_runs
 from .services.agent import run_baseline, run_research
 from .services.papers import SUPPORTED_EXTENSIONS, delete_paper, index_document
 
@@ -82,7 +82,9 @@ def contact() -> FileResponse:
 def health() -> dict[str, Any]:
     key_configured = bool(settings.google_api_key.get_secret_value())
     try:
-        from .services.vectors import embeddings, vector_store
+        from .services.vectors import ensure_vector_collection, qdrant_client
+        ensure_vector_collection()
+        qdrant_client().collection_exists(settings.qdrant_collection)
         stack = {"langgraph": True, "qdrant": True, "huggingface_embeddings": True}
         ready = True
     except ImportError as exc:
@@ -92,7 +94,7 @@ def health() -> dict[str, Any]:
     return {"ok": True, "name": "PaperTrail", "model": settings.google_model, "embedding_model": settings.embedding_model,
             "google_key_configured": key_configured, "retrieval_stack_ready": ready, "stack": stack,
             "lyzr_configured": settings.lyzr_configured,
-            "retrieval_mode": "hybrid_dense_fts5_rrf", "reranking": "reciprocal_rank_fusion",
+            "retrieval_mode": "hybrid_dense_qdrant_text_rrf", "reranking": "reciprocal_rank_fusion",
             "agent_tool_limit": settings.max_agent_tool_calls, "missing_dependency": None if ready else detail}
 
 
@@ -105,8 +107,7 @@ def papers() -> list[dict[str, Any]]:
 def paper_source(paper_id: str) -> FileResponse:
     if not re.fullmatch(r"[a-f0-9]{24}", paper_id):
         raise HTTPException(status_code=404, detail="Paper source not found.")
-    with connect() as con:
-        paper = con.execute("SELECT filename FROM papers WHERE id=?", (paper_id,)).fetchone()
+    paper = get_paper(paper_id)
     if not paper:
         raise HTTPException(status_code=404, detail="Source document not found.")
     filename = Path(paper["filename"]).name
