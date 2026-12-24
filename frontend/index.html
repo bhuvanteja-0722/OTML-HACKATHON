@@ -11,14 +11,17 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700;800&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600&display=swap" rel="stylesheet">
   <script type="importmap">{"imports":{"three":"https://unpkg.com/three@0.166.1/build/three.module.js","three/addons/":"https://unpkg.com/three@0.166.1/examples/jsm/"}}</script>
-  <link rel="stylesheet" href="/assets/styles.css">
+  <script>try { document.documentElement.dataset.theme = localStorage.getItem('papertrail-theme') === 'light' ? 'light' : 'dark'; } catch { document.documentElement.dataset.theme = 'dark'; }</script>
+  <link rel="stylesheet" href="/assets/styles.css?v=theme-switch-1">
 </head>
 <body>
   <a class="skip-link" href="#workspace">Skip to research desk</a>
+  <div class="opening-mark" id="opening-mark" aria-hidden="true"><div class="opening-logo"><span class="brand-mark"><svg viewBox="0 0 40 40" fill="none"><path d="M10 5.5h13l7 7v21H10z"/><path d="M23 5.5v7h7M15 18h10M15 23h10M15 28h6"/><path class="brand-trail" d="M7 33.5h13"/><circle cx="7" cy="33.5" r="2"/></svg></span><span class="opening-wordmark">PAPERTRAIL<small>RESEARCH INTELLIGENCE</small></span></div><div class="opening-rule"><span></span></div><p>Evidence first. Claims second.</p></div>
   <header class="topbar">
     <a class="brand" href="#top" aria-label="PaperTrail home"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40" fill="none"><path d="M10 5.5h13l7 7v21H10z"/><path d="M23 5.5v7h7M15 18h10M15 23h10M15 28h6"/><path class="brand-trail" d="M7 33.5h13"/><circle cx="7" cy="33.5" r="2"/></svg></span><span>PAPERTRAIL<span class="brand-sub">RESEARCH INTELLIGENCE</span></span></a>
     <nav class="main-nav" aria-label="Main navigation"><a href="#workspace">Research desk</a><a href="#library">Paper library</a><a href="#notebook">Notebook</a><a href="#evaluation">Evaluation lab</a></nav>
     <div class="system-pill" id="system-status"><span class="live-dot" aria-hidden="true"></span><span id="system-status-text">Connecting to local stack</span></div>
+    <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark mode" title="Switch to dark mode"><span aria-hidden="true">☾</span></button>
     <button class="mobile-menu" id="mobile-menu" aria-expanded="false" aria-label="Toggle navigation">☰</button>
   </header>
 
@@ -91,6 +94,7 @@
   </main>
   <footer class="footer"><a class="brand" href="#top"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 40 40" fill="none"><path d="M10 5.5h13l7 7v21H10z"/><path d="M23 5.5v7h7M15 18h10M15 23h10M15 28h6"/><path class="brand-trail" d="M7 33.5h13"/><circle cx="7" cy="33.5" r="2"/></svg></span><span>PAPERTRAIL<span class="brand-sub">RESEARCH INTELLIGENCE</span></span></a><span>Evidence first. Claims second.</span><span>LOCAL-FIRST · HYBRID RAG · 2026</span></footer>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script type="module" src="/assets/main.js"></script>
+  <script>try { if (!sessionStorage.getItem('papertrail-opened')) { sessionStorage.setItem('papertrail-opened', '1'); addEventListener('DOMContentLoaded', () => { const mark = document.querySelector('#opening-mark'); setTimeout(() => mark?.classList.add('opening-mark-out'), 1050); setTimeout(() => mark?.remove(), 1550); }); } else document.querySelector('#opening-mark')?.remove(); } catch { document.querySelector('#opening-mark')?.remove(); } if (!location.hash) { history.scrollRestoration = 'manual'; addEventListener('pageshow', () => scrollTo(0, 0), { once: true }); }</script>
+  <script type="module" src="/assets/main.js?v=theme-switch-1"></script>
 </body>
 </html>

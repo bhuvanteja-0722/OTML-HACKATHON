@@ -39,6 +39,14 @@ function setBusy(button, busy, loadingText = 'Working…') {
   button.innerHTML = busy ? `<span class="loading-line">${escapeHTML(loadingText)}</span>` : `${escapeHTML(button.dataset.label)} <span aria-hidden="true">↗</span>`;
 }
 
+function updateThemeButton() {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  const button = $('#theme-toggle');
+  button.setAttribute('aria-label', `Switch to ${dark ? 'light' : 'dark'} mode`);
+  button.title = `Switch to ${dark ? 'light' : 'dark'} mode`;
+  button.innerHTML = `<span aria-hidden="true">${dark ? '☀' : '☾'}</span>`;
+}
+
 function renderPapers(papers) {
   state.papers = papers;
   state.passages = papers.reduce((sum, paper) => sum + Number(paper.chunk_count || 0), 0);
@@ -276,6 +284,13 @@ async function runEvaluation() {
 }
 
 function setupInteractions() {
+  updateThemeButton();
+  $('#theme-toggle').addEventListener('click', () => {
+    const theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = theme;
+    try { localStorage.setItem('papertrail-theme', theme); } catch { /* Theme still changes for this page view. */ }
+    updateThemeButton();
+  });
   $('#ask-form').addEventListener('submit', async event => {
     event.preventDefault();
     const question = $('#question-input').value.trim();
