@@ -6,12 +6,12 @@ function makeResearchTexture(page = 0) {
   canvas.width = 900;
   canvas.height = 1200;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#f2f0e5';
+  ctx.fillStyle = '#fffdf9';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   const ink = '#26394d';
   const muted = '#68798a';
-  const rule = '#c0a58b';
+  const rule = '#a9bad9';
   ctx.fillStyle = muted;
   ctx.font = '600 21px monospace';
   ctx.fillText('PAPERTRAIL  /  RESEARCH SYSTEMS', 80, 84);
